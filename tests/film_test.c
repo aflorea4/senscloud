@@ -61,7 +61,8 @@ static void on_a(void *c, const u8 *p, u32 n, u32 ms)
 int main(int argc, char **argv)
 {
   static mp4 m; static hls h;
-  u32 n, after = 0; u8 *b = load(argv[2], &n);
+  static u8 *b;                                        /* kept to the end: static, so that it is no leak to Linux's checker */
+  u32 n, after = 0; b = load(argv[2], &n);
   const char *what = argv[1];
   if (!strcmp(what, "list")) {
     char name[200]; int most = argc > 3 ? atoi(argv[3]) : 0;

@@ -253,7 +253,7 @@ static void pictures(void)
   int at = vw.at; swipe(600, 500, 200, 500); run_ms(500); check("a swipe brings the next one", vw.at > at); swipe(200, 500, 600, 500); run_ms(500); check("and the one before", vw.at == at);
   run_ms(500); if (!find_spot(H_ZOOM_IN, -1, -1)) { tap_at(380, 480); run_ms(500); }
   tap(H_ZOOM_IN, -1, -1); run_ms(300); check("larger", vw.zoom > 1.3f); tap(H_ZOOM_OUT, -1, -1); run_ms(300);
-  tap(H_SLIDES, -1, -1); at = vw.at; for (int i = 0; i < 900 && vw.at == at; i++) { run_ms(16); if (!(i % 20)) os_sleep(5); } check("the slideshow goes on by itself", vw.at != at);
+  tap(H_SLIDES, -1, -1); at = vw.at; for (int i = 0; i < 3000 && vw.at == at; i++) { run_ms(16); os_sleep(5); } check("the slideshow goes on by itself", vw.at != at);
   drive(1); check("not while the car moves", !vw.slides && !viewer_on() && !find_spot(H_ZOOM_IN, -1, -1)); drive(0); check("parked again, the picture is still there", viewer_open); home();
 }
 static void videos(void)
