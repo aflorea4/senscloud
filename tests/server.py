@@ -4,10 +4,12 @@ The same made-up files and events as tests/mock_nextcloud.py. Needs php and ffmp
 
     .venv/bin/python tests/server.py CMD ...            runs CMD with CLOUD, CLOUD_USER, CLOUD_PASSWORD and CLOUD_APPROVE set, and stops
     .venv/bin/python tests/server.py                    stays up and prints the address
+    --2fa before CMD: the user has two-factor sign-in on, with the codes of an authenticator (cloud_test.py twofactor)
     --memories before CMD: also the Memories app with its transcoder go-vod (built from source with a Go that is downloaded into build/)
     --fresh: installs anew"""
 import base64
 import hashlib
+import hmac
 import http.client
 import http.server
 import json
@@ -96,6 +98,33 @@ def memories():
     occ("app:enable", "memories")
 
 
+TOTP = """<?php
+define('OC_CONSOLE', 1); require '%s/lib/base.php'; \\OCP\\Server::get(\\OCP\\App\\IAppManager::class)->loadApp('twofactor_totp');
+$s = \\OCP\\Server::get(\\OCA\\TwoFactorTOTP\\Service\\ITotp::class); $u = \\OCP\\Server::get(\\OCP\\IUserManager::class)->get('%s');
+echo $s->createSecret($u), "\\n"; flush(); echo $s->enable($u, trim(fgets(STDIN))) ? "on" : "off", "\\n";
+"""
+
+
+class Phone:
+    """an authenticator app"""
+    secret, last = None, 0
+
+    @classmethod
+    def code(cls):                                         # each is taken once only: the next one, if this one was used
+        cls.last = max(int(time.time()) // 30, cls.last + 1)
+        d = hmac.new(base64.b32decode(cls.secret + "=" * (-len(cls.secret) % 8)), cls.last.to_bytes(8, "big"), "sha1").digest(); o = d[-1] & 15
+        return "%06d" % ((int.from_bytes(d[o:o + 4], "big") & 0x7FFFFFFF) % 1000000)
+
+
+def two_factor():
+    occ("app:enable", "twofactor_totp")
+    f = os.path.join(BUILD, "nc-real", "totp.php"); open(f, "w").write(TOTP % (ROOT, USER))
+    p = subprocess.Popen(["php", "-d", "memory_limit=1G", "-d", "error_reporting=E_ALL&~E_DEPRECATED", f], cwd=ROOT, env=dict(os.environ, CI="1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    Phone.secret = p.stdout.readline().strip()
+    if not re.fullmatch("[A-Z2-7]{16,}", Phone.secret): sys.exit("no secret for two-factor sign-in: " + Phone.secret[:300] + p.communicate()[0][:1000])
+    if p.communicate(Phone.code() + "\n")[0].strip() != "on" or "Two-factor authentication is enabled" not in occ("twofactorauth:state", USER): sys.exit("two-factor sign-in cannot be switched on")
+
+
 class Front(http.server.BaseHTTPRequestHandler):
     """PHP's own server refuses methods it does not know (SEARCH, REPORT ...): they go to it as POST, and router.php puts them right again.
     Also the place that grants a Login Flow v2: /mock/approve."""
@@ -140,6 +169,11 @@ class Front(http.server.BaseHTTPRequestHandler):
             root = link.split("/index.php")[0].split("/login")[0]
             t = curl(root + "/index.php/login")
             curl("--data-urlencode", "user=" + USER, "--data-urlencode", "password=" + PASSWORD, "--data-urlencode", "requesttoken=" + token(t), "-H", "Origin: " + root, root + "/index.php/login")
+            if Phone.secret:                              # without the code there is no way on
+                t = curl(link)
+                if "stateToken" in t: sys.exit("two-factor sign-in was not asked for")
+                t = curl(root + "/index.php/login/challenge/totp")
+                curl("--data-urlencode", "challenge=" + Phone.code(), "--data-urlencode", "requesttoken=" + token(t), "-H", "Origin: " + root, root + "/index.php/login/challenge/totp")
             t = curl(link)
             state = re.search(r'stateToken["\'\s:=]+(?:value=)?["\']?([A-Za-z0-9]{20,})', t.replace("&quot;", '"')) or re.search(r"stateToken=([A-Za-z0-9]+)", t)
             if not state:                                 # the page hands its state to JavaScript in base64
@@ -202,8 +236,9 @@ def fill(port):
 
 
 class Server:
-    def __init__(self, vod=False):
+    def __init__(self, vod=False, second=False):
         install()
+        occ("twofactorauth:disable", USER, "totp", check=False)      # of a run that was stopped
         if vod: memories()
         self.vod = None
         Front.back = free()
@@ -228,10 +263,12 @@ class Server:
             except OSError: time.sleep(0.1)
         time.sleep(0.2)
         fill(self.port)
+        if second: two_factor()
 
-    def env(self): return {"CLOUD": self.url, "CLOUD_USER": USER, "CLOUD_PASSWORD": PASSWORD, "CLOUD_APPROVE": self.approve, "CLOUD_REAL": VERSION}
+    def env(self): return {"CLOUD": self.url, "CLOUD_USER": USER, "CLOUD_PASSWORD": PASSWORD, "CLOUD_APPROVE": self.approve, "CLOUD_REAL": VERSION, **({"CLOUD_2FA": "1"} if Phone.secret else {})}
 
     def stop(self):
+        if Phone.secret: occ("twofactorauth:disable", USER, "totp", check=False); Phone.secret = None
         os.killpg(self.php.pid, signal.SIGTERM); self.php.wait()
         if self.vod: self.vod.terminate(); self.vod.wait()
         self.srv.shutdown()
@@ -240,8 +277,10 @@ class Server:
 def main():
     args = sys.argv[1:]
     if "--fresh" in args[:2]: args.remove("--fresh"); shutil.rmtree(ROOT, ignore_errors=True)
+    second = args[:1] == ["--2fa"]
+    if second: args.pop(0)
     vod = args[:1] == ["--memories"]
-    s = Server(vod)
+    s = Server(vod, second)
     code = 0
     try:
         if args[vod:]: code = subprocess.call(args[vod:], env=dict(os.environ, **s.env()))

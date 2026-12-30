@@ -76,7 +76,7 @@ A setting: a field in `settings` (`cloud.h`), a line in `texts` or `numbers` (`c
 
 ## Versions and their letters
 
-`app.conf` has two: `VersionName` (0.1.0) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
+`app.conf` has two: `VersionName` (0.1.1) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
 
 The unit's software download skips a part that has the version letters it already has, so every package needs higher ones. `build.py car` makes them from `Version`: 1 is BB, 2 is BC,
 and so on. For trying things out give letters of your own below those, `build.py car AA`, then AB. After a release build is installed, trial builds need letters above it.
@@ -84,7 +84,7 @@ and so on. For trying things out give letters of your own below those, `build.py
 `tools/make-store.py` writes the list for Homebrew from the finished file. Homebrew reads `spappstore.json` at the top of `main`, and loads the package from
 `packages/`. Both come from raw.githubusercontent.com, the one host that is known to work from a car; release downloads are not. For a release:
 
-    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.0.vbf packages/
-    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.0.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.0.vbf --author aflorea4
+    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.1.vbf packages/
+    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.1.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.1.vbf --author aflorea4
 
 Commit the package and the list together: the size and the checksum have to fit.

@@ -30,7 +30,7 @@ HERE = mock.HERE
 OUT = os.path.join(HERE, "build", "host-cloud")
 PROGRAM = os.path.join(OUT, "cloud_test")
 CORE = ("http", "xml", "ics", "json", "util", "text")
-PARTS = ("units", "fuzz", "files", "events", "acts", "drive", "login", "faults", "tls")
+PARTS = ("units", "fuzz", "files", "events", "acts", "drive", "login", "twofactor", "faults", "tls")
 ON_REAL = ("files", "events", "acts", "drive", "login")
 # nothing of this may be in a log: any app on the unit can read it
 PRIVATE = ("anna", "Öberg", "Vinter", "127.0.0.1", "Honey", "IMG_", "Readme", "Documents", "Photos", "Service", "Stand-up", "senscloud-test", "tok-", "Basic ", "Lunch", "/s/")
@@ -142,8 +142,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     build()
     if args[:1] == ["--live"]: live(args[1])
-    real = {k: os.environ[k] for k in ("CLOUD", "CLOUD_USER", "CLOUD_PASSWORD", "CLOUD_APPROVE", "CLOUD_REAL") if k in os.environ} if "CLOUD_REAL" in os.environ else {}
-    parts = args or (ON_REAL if real else PARTS)
+    real = {k: os.environ[k] for k in ("CLOUD", "CLOUD_USER", "CLOUD_PASSWORD", "CLOUD_APPROVE", "CLOUD_REAL", "CLOUD_2FA") if k in os.environ} if "CLOUD_REAL" in os.environ else {}
+    parts = args or (("twofactor",) if "CLOUD_2FA" in real else ON_REAL if real else PARTS)
     mock.content()                                         # its files are made before the clock runs
     worst = 0
     with concurrent.futures.ThreadPoolExecutor(1 if real else 4) as pool:

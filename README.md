@@ -53,6 +53,9 @@ A newer version installs over the old one either way. Your login and settings st
 **Then**, parked: open Senscloud, go to full screen, type your server's address and press **Connect**. Scan the QR code with your phone and
 allow the access there. Or sign in with a name and a password.
 
+**Two-factor sign-in (2FA)** works. With the QR code you type the second factor on your phone, as always. A password alone is refused by Nextcloud
+then: in its place, type an app password, made in Nextcloud under **Settings, Security**.
+
 To offer it through a Homebrew repository of your own, put the `.vbf` online and run `tools/make-store.py <vbf> <its https address>`. It
 writes the list `spappstore.json` with the file's real size and checksum. For **Discover** in Homebrew to find it, the list has to be at the top of the
 default branch of a public GitHub repository, made with `--discoverable`, and the word `spappstore` or `sensus ihu` in the repository's name, description, topics or README. It can take a
@@ -175,6 +178,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt      once; th
     .venv/bin/python build.py car AA                                        build/car: the .vbf for the USB stick
     .venv/bin/python tests/run.py                                           the tests, against a made-up Nextcloud
     .venv/bin/python tests/server.py CMD ...                                runs CMD against a real Nextcloud on this computer; needs PHP
+    .venv/bin/python tests/server.py --2fa .venv/bin/python tests/cloud_test.py    signs in to it with two-factor sign-in on
     .venv/bin/python tools/preview.py                                       the screens on a Mac; also needs PySide6-Essentials
 
 A build for a car needs higher letters than the last one installed: AA, AB and so on for trying things out. Without letters it gets those of the

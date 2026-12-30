@@ -547,6 +547,31 @@ static void approve(void)                              /* what the user does on 
   check(b && str_find((char *)b, "\"granted\": 1") >= 0, "granted: %s", b ? (char *)b : "");
   os_free(b); http_free(h);
 }
+/* two-factor sign-in is on: the password alone is refused, the phone and an app password get in, and all works after that */
+static void test_twofactor(void)
+{
+  char token[100];
+  start();
+  if (!real) mock("/mock/2fa");
+  str_copy(g_set.address, 160, getenv("CLOUD"));
+  cloud_password(getenv("CLOUD_USER"), getenv("CLOUD_PASSWORD")); UNTIL(login_state == LOGIN_IN || login_state == LOGIN_FAILED, 60);
+  check(login_state == LOGIN_FAILED && str_eq(login_text, T(S_C_WRONG)) && !g_set.token[0], "the password alone does not get in, and it says why: %s", login_text);
+  cloud_connect(); UNTIL(login_state == LOGIN_LINK || login_state == LOGIN_FAILED, 30); check(login_state == LOGIN_LINK, "a link: %s", login_text);
+  if (login_state != LOGIN_LINK) return;
+  approve(); UNTIL(login_state == LOGIN_IN || login_state == LOGIN_FAILED, 30);
+  check(login_state == LOGIN_IN && g_set.token[0] && str_eq(g_set.user, "anna"), "signed in with the phone: %s", login_text);
+  for (int k = 0; k < 2; k++) {
+    page *p = fill(FILL_HOME, "", ""); check(p->loaded && p->rows == 3, "home, with files, favourites and events: %d rows, %s", p->rows, p->error); page_free(p);
+    p = fill(FILL_FOLDER, "/", ""); check(p->loaded && find(p, "Readme.md"), "files: %s", p->error); page_free(p);
+    p = fill(FILL_TEXT, "/Readme.md", ""); check(p->text != 0, "a file: %s", p->error); page_free(p);
+    p = fill(FILL_MUSIC, "", ""); check(p->loaded && p->r[0].count > 0, "music: %s", p->error); page_free(p);
+    if (k) break;
+    str_copy(token, sizeof token, g_set.token);
+    cloud_password(getenv("CLOUD_USER"), token); os_sleep(50); UNTIL(login_state != LOGIN_WORKING, 30);
+    check(login_state == LOGIN_IN && str_eq(g_set.token, token), "an app password gets in, too: %s", login_text);
+  }
+  cloud_logout(); UNTIL(login_state == LOGIN_NONE, 30); check(!g_set.token[0], "signed out");
+}
 static void test_login(void)
 {
   char token[100];
@@ -772,6 +797,7 @@ int main(int argc, char **argv)
   else if (str_eq(argv[1], "acts")) test_acts();
   else if (str_eq(argv[1], "drive")) test_drive();
   else if (str_eq(argv[1], "login")) test_login();
+  else if (str_eq(argv[1], "twofactor")) test_twofactor();
   else if (str_eq(argv[1], "faults")) test_faults();
   else if (str_eq(argv[1], "tls")) test_tls();
   else if (str_eq(argv[1], "vod")) test_vod();

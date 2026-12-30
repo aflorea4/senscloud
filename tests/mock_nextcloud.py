@@ -9,7 +9,7 @@ answers them (compared with a real one: tests/server.py). Every file and event i
 CLOUD_APPROVE: opening it grants the Login Flow v2 that waits. Switches, all GET:
 /mock/set?delay=ms&cut=bytes&fail=status&only=text&times=n   fail and cut count for paths with that text in them, n times; fail=0 hangs up
 /mock/set?vod=0|1|2|3      Memories: not installed, segments in fMP4 (as 11.1), in MPEG-TS (as old ones), installed with transcoding off
-/mock/clear /mock/reset /mock/revoke (app passwords are void) /mock/no_apps /mock/status?message=.. /mock/state (JSON)
+/mock/clear /mock/reset /mock/revoke (app passwords are void) /mock/2fa (two-factor sign-in is on) /mock/no_apps /mock/status?message=.. /mock/state (JSON)
 From Python: start(base="") gives a Mock with .port, .url, .approve, .stop()."""
 import base64
 import calendar
@@ -219,7 +219,7 @@ class Mock:
         self.files = {"/": Node(None, now)}
         for path, data, days, fav in content(): self.files[path] = Node(data, now - days * 86400 - 60, fav)
         self.events = events(now)
-        self.tokens, self.flows, self.shares, self.previews = set(), {}, [], {}
+        self.tokens, self.flows, self.shares, self.previews = set(), {}, [], {}; self.second = False
         self.status = {"userId": USER, "message": None, "messageId": None, "messageIsPredefined": False, "icon": None, "clearAt": None, "status": "online", "statusIsUserDefined": False}
         self.told = False                                  # nobody has set a status yet: 404 then
         def stamp(s): return datetime.datetime.fromtimestamp(now - s, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
@@ -313,7 +313,7 @@ class One(http.server.BaseHTTPRequestHandler):
         try: name, _, word = base64.b64decode(a[6:]).decode().partition(":")
         except ValueError: return None
         if name.lower() not in (USER, LOGIN): return None
-        return "token" if word in self.mock.tokens else "password" if word == PASSWORD else None
+        return "token" if word in self.mock.tokens else "password" if word == PASSWORD and not self.mock.second else None      # with two-factor sign-in a password alone is refused
 
     # -- one request --
     def do(self):
@@ -364,6 +364,7 @@ class One(http.server.BaseHTTPRequestHandler):
         if path == "/mock/set": m.faults.update({k: v if k == "only" else int(v) for k, v in self.q.items()})
         elif path == "/mock/clear": m.faults.clear()
         elif path == "/mock/reset": m.reset()
+        elif path == "/mock/2fa": m.second = True
         elif path == "/mock/revoke": m.tokens.clear()
         elif path == "/mock/no_apps": m.no_apps = True
         elif path == "/mock/status": m.told = True; m.status.update({k: v or None for k, v in self.q.items()})
