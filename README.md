@@ -3,7 +3,7 @@
 # Senscloud, a Nextcloud client
 
 Files, photos, videos, music and calendar from your own Nextcloud, on the screen of Volvo Sensus head units.
-Music plays on while you drive; pictures, texts and videos are for when you are parked. It is an app of its own and changes nothing in the
+Music plays on while you drive; pictures, texts, PDFs and videos are for when you are parked. It is an app of its own and changes nothing in the
 car's system.
 
 > [!CAUTION]
@@ -30,7 +30,7 @@ From the preview on a Mac (`tools/preview.py`), which draws the same screens as 
 | **Connect to your server** | **Sign in with your phone** | **PIN lock** |
 | <img src="docs/screenshots/login.png" width="240" alt="The server's address and the on-screen keyboard"> | <img src="docs/screenshots/qr.png" width="240" alt="A QR code to scan with a phone"> | <img src="docs/screenshots/lock.png" width="240" alt="The number pad that asks for the PIN"> |
 | **Settings** | **The small place on the home screen** |  |
-| <img src="docs/screenshots/settings.png" width="240" alt="The settings"> | <img src="docs/screenshots/tile.png" width="240" alt="Senscloud in the small place, with the button for the full screen"> |  |
+| <img src="docs/screenshots/settings.png" width="240" alt="The settings"> | <img src="docs/screenshots/tile.png" width="240" alt="Senscloud in the small place, with the button for the full screen"> | <img src="docs/screenshots/pdf.png" width="240" alt="A page of a PDF, with the bar to leaf through it"> |
 
 ## How to install
 
@@ -70,6 +70,8 @@ while to show up.
 - **Save to USB stick** puts a copy of a file on a stick, in the folder `Senscloud`. The page **On the USB stick** shows what is there and plays
   or opens it without internet, also before you have signed in.
 - **Photos** on the full screen, newest first, with a slideshow. **Texts** can be read in the app.
+- **PDFs** open in the app, from your Nextcloud or from the USB stick: swipe from page to page, pull the bar to go further, and zoom in up to five times. Only what a page
+  needs is loaded, not the whole file.
 - **Music**: mp3, flac, wav and m4a (AAC), with title, artist and cover, shuffle and repeat. It plays on when you leave the app or drive. The driver display
   shows what plays, and the car's own buttons for play, pause, next and previous are listened to.
 - **Videos** while parked: see [Videos](#videos).
@@ -81,14 +83,16 @@ while to show up.
 - **PIN lock**, if you want one: see [PIN lock](#pin-lock).
 - In English, Romanian, German, French, Spanish, Italian, Dutch and Swedish. Hold a letter on the keyboard for its accents.
 
-While the car moves there is no keyboard, picture, video, text, slideshow or deleting. Music, lists and the calendar stay. No setting changes that.
+While the car moves there is no keyboard, picture, video, text, PDF, slideshow or deleting. Music, lists and the calendar stay. No setting changes that.
 
 ## What it does not
 
 - Play ogg, opus, wma or other music than the kinds above.
 - Upload anything, or edit files, texts or events.
 - Work offline, but for what you saved to a USB stick before.
-- Show PDF and office files, beyond a picture of the first page if your server makes one. Share them with a phone, or save them to USB.
+- Show office files, beyond a picture of the first page if your server makes one. Share them with a phone, or save them to USB.
+- Open PDFs that ask for a password, follow links in them or fill in forms. Chinese, Japanese and Korean letters show only if the file brings its fonts along, and pictures in the
+  JPEG 2000 format, which some scanners make, stay empty. A page that needs more memory than the car has is not shown, and the app says so: some scans in colour are like that.
 - Read end-to-end encrypted folders.
 - Choose sound tracks or subtitles in a video. The first sound track plays.
 - Play or save files of 4 GB and more.

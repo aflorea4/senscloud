@@ -22,8 +22,9 @@ import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(HERE, "tests"))
+sys.path[:0] = [os.path.join(HERE, "tests"), os.path.join(HERE, "tools")]
 import bearssl  # noqa: E402
+import mupdf  # noqa: E402
 
 OUT = os.path.join(HERE, "build", "host-ui")
 W, H = 736, 416                                          # of the film
@@ -119,10 +120,11 @@ def build():
     glue, look, lib = OUT + "/glue%d.c" % os.getpid(), OUT + "/look%d.c" % os.getpid(), OUT + "/libpreview%d.dylib" % os.getpid()
     open(glue, "w").write(GLUE.replace("@NAMES@", ", ".join('{ "%s", %s }' % (n, n) for n in names)))
     open(look, "w").write(LOOK_UP)
-    core = [HERE + "/core/" + f for f in ("util.c", "json.c", "xml.c", "ics.c", "http.c", "cloud.c", "draw.c", "art.c", "photo.c", "qr.c", "pin.c", "text.c", "update.c", "audio.c", "mp3.c", "flac.c")]
+    core = [HERE + "/core/" + f for f in ("util.c", "json.c", "xml.c", "ics.c", "http.c", "cloud.c", "draw.c", "art.c", "photo.c", "qr.c", "pin.c", "text.c", "update.c", "audio.c", "mp3.c", "flac.c", "pdf.c")]
+    mu, lib_mu = mupdf.host()
     try:
         subprocess.check_call(["cc", "-std=gnu11", "-O2", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-missing-field-initializers", '-DAPP_VERSION="%s"' % conf["VersionName"], '-DAPP_ID="%s"' % conf["PackageID"], '-DUPDATE_LIST=""', "-dynamiclib", "-Wl,-undefined,dynamic_lookup", "-o", lib, "-I", HERE + "/third_party/bearssl/inc",
-                               "-I", HERE + "/core", glue, look, *core, OUT + "/libbearssl.a"])
+                               "-I", HERE + "/core", *mu, "-Wno-sign-compare", glue, look, *core, OUT + "/libbearssl.a", *lib_mu])
     finally:
         for f in (glue, look): os.remove(f)
     return lib
@@ -177,6 +179,7 @@ def jpeg(im, q=88):
 def showcase(m):
     """fills the made-up server: nothing in it is anybody's"""
     import mock_nextcloud as mn
+    import pdfs
     day = lambda d: time.time() - d * 86400 - 60
     pic = lambda i, w=1440, h=1080: jpeg(paint(w, h, i, **LOOKS[i % len(LOOKS)]))
     old = {k: v.data for k, v in m.files.items()}
@@ -186,8 +189,8 @@ def showcase(m):
     film = old["/Films/Moov first.mp4"]
     f = {"/": (None, 0, 0), "/Documents": (None, 2, 1), "/Photos": (None, 1, 0), "/Music": (None, 6, 0), "/Videos": (None, 9, 0), "/Travel": (None, 3, 0), "/Recipes": (None, 12, 0),
          "/Welcome.md": (b"# Welcome\n\nNotes for the road.\n\n## Before you leave\n\n- Check the tyres\n- Fill up the washer fluid\n- Download the playlist\n\n## On the way\n\nThe ferry leaves at **14:30**. Be there half an hour early, and have the booking at hand.\n\n1. Coffee in the harbour\n2. Lunch at the lighthouse\n\nDrive safely!\n", 4, 1),
-         "/Packing list.txt": (b"Tent\nStove\nLantern\nBlankets\nCoffee\n", 2, 0), "/Insurance.pdf": (mn.PDF * 90, 30, 0), "/Budget.xlsx": (bytes(48000), 16, 0), "/Harbour at dusk.jpg": (pic(5), 1, 1), "/Ferry crossing.mp4": (film, 5, 0),
-         "/Documents/Service book.pdf": (mn.PDF * 300, 40, 0), "/Documents/Checklist.txt": (b"Oil\nTyres\nWipers\n", 3, 0), "/Travel/Route.md": (b"# Route\n\n- Day 1: the coast\n- Day 2: over the pass\n", 3, 0), "/Travel/Tickets.pdf": (mn.PDF * 20, 3, 0)}
+         "/Packing list.txt": (b"Tent\nStove\nLantern\nBlankets\nCoffee\n", 2, 0), "/Insurance.pdf": (pdfs.insurance(), 30, 0), "/Budget.xlsx": (bytes(48000), 16, 0), "/Harbour at dusk.jpg": (pic(5), 1, 1), "/Ferry crossing.mp4": (film, 5, 0),
+         "/Documents/Service book.pdf": (pdfs.book(24, (1200, 800, pic(5, 1200, 800))), 40, 0), "/Documents/Checklist.txt": (b"Oil\nTyres\nWipers\n", 3, 0), "/Travel/Route.md": (b"# Route\n\n- Day 1: the coast\n- Day 2: over the pass\n", 3, 0), "/Travel/Tickets.pdf": (pdfs.insurance(), 3, 0)}
     for i in range(14): f["/Photos/IMG_%04d.jpg" % (2041 + i)] = (pic(i + 8, *((1440, 1080) if i % 3 != 1 else (1080, 1440))), 1 + i * 2, i == 2)
     f["/Photos/Morning drive.mp4"] = (film, 4, 0)
     for n, (title, folder) in enumerate((("Northern Lights", "Paper Boats"), ("Slow Tide", "Paper Boats"), ("Harbour Road", "Paper Boats"), ("Lanterns", "Paper Boats"), ("Night Ferry", "Paper Boats"), ("First Snow", "Winter Tapes"), ("Long Way Home", "Winter Tapes"))):
@@ -369,13 +372,14 @@ def home(a):
 
 
 def readme(a, m, stick):
-    """the 14 pictures of README.md"""
+    """the 15 pictures of README.md"""
     sign_in(a, m); approve(a, m)
     a.shot("home")
     a.place(TILE); a.settle(); a.shot("tile"); a.place(FULL)
     a.tap("H_TILE", 0); a.settle(); a.shot("files")
     a.card("Insurance.pdf", .8); a.settle(); a.shot("details"); home(a)
     a.tap("H_TILE", 1); a.settle(); a.card("IMG_2044.jpg"); a.settle(); a.wait(.4); a.tap_at(384, 420); a.wait(.5); a.shot("photo"); home(a)
+    a.tap("H_TILE", 0); a.settle(); a.card("Documents"); a.settle(); a.card("Service book.pdf"); a.settle(); a.wait(.4); a.tap_at(384, 420); a.wait(.5); a.swipe(600, 500, 150, 500); a.wait(.6); a.settle(); a.tap_at(384, 420); a.wait(.5); a.shot("pdf"); home(a)
     a.tap("H_TILE", 0); a.settle(); a.card("Ferry crossing.mp4"); a.wait(.8); a.lib.pv_at(47000); a.wait(.3); a.shot("video"); home(a)
     a.lib.pv_tags(b"Slow Tide", b"Paper Boats", b"Harbour Lights", 247000)
     a.tap("H_TILE", 2); a.settle(); a.card("02 Slow Tide.mp3"); a.wait(.6); a.lib.pv_at(83000); a.settle(); a.shot("player"); a.tap("H_BACK"); a.settle(); a.shot("music"); home(a)

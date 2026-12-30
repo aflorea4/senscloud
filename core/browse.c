@@ -4,6 +4,7 @@
  * what the last frame has left. LOCK_UI is held throughout, as Qt draws on another thread than it takes touches on. */
 #include "browse.h"
 #include "art.h"
+#include "pdf.h"
 #include "audio.h"
 #include "pin.h"
 #include "qr.h"
@@ -37,7 +38,7 @@ enum { H_NONE, H_FULL, H_BACK, H_SETTINGS, H_CARD, H_DETAILS, H_ALL, H_AGAIN, H_
   H_SET, H_LOGOUT, H_LOGOUT_SURE, H_TOGGLE, H_LATER, H_EARLIER, H_BAR, H_NEXT, H_PREV, H_OPEN_PLAYER, H_STOP, H_SHUFFLE, H_REPEAT, H_SEARCH, H_FIND,
   H_USERS, H_USER, H_ADD_USER, H_CANCEL_ADD, H_SHUFFLE_ALL, H_UPDATE_OK, H_UPDATE_SKIP, H_SORT, H_GRID, H_NEW_FOLDER, H_CHOOSE, H_EVERYWHERE,
   H_OPEN, H_PLAY_FILM, H_FAVE, H_SHARE, H_SAVE, H_SAVE_STOP, H_RENAME, H_DELETE, H_DELETE_SURE, H_ENTER, H_PICK, H_PICKED, H_CLOSE, H_DISMISS,
-  H_ZOOM_IN, H_ZOOM_OUT, H_SLIDES, H_VIEW_DETAILS, H_FILM_DETAILS, H_DELAY_OPEN, H_DELAY, H_QUALITY, H_STICK, H_LOCK, H_PIN, H_PAD_CANCEL, H_PIN_SET, H_PIN_CHANGE, H_PIN_OFF, H_FORGOT, H_FORGOT_SURE, H_NOTHING };
+  H_ZOOM_IN, H_ZOOM_OUT, H_SLIDES, H_VIEW_DETAILS, H_PAPER_AGAIN, H_FILM_DETAILS, H_DELAY_OPEN, H_DELAY, H_QUALITY, H_STICK, H_LOCK, H_PIN, H_PAD_CANCEL, H_PIN_SET, H_PIN_CHANGE, H_PIN_OFF, H_FORGOT, H_FORGOT_SURE, H_NOTHING };
 typedef struct { short id; int a, b; float x, y, w, h; } spot;
 static spot spots[260];
 static int spot_count;
@@ -68,6 +69,7 @@ static float page_most;                                /* how far the page can g
 static float set_y, set_v;                             /* that of the settings, the users and the details */
 static float *scroll_y = &set_y, *scroll_v = &set_v;
 static struct { int on, drag; float x, y, lx, ly; u32 t, t0; row *r; float most; } finger;      /* drag 1: the page, 2: a row, 3: the bar, 4: a key, 5: a picture, 6: nothing more */
+static int bar_pages;                                  /* the bar is that of a document */
 static float bar_x, bar_w, bar_at = -1;                /* bar_at: where it is being pulled to, 0 to 1 */
 #define HOLD 550                                       /* ms: a card held down opens its details */
 
@@ -304,9 +306,11 @@ static void type(int key)
 }
 
 /* ---- the viewer of pictures ---- */
-static struct { int row, at, slides; float dx, zoom, zoom_to, x, y; u32 since, tap; float tx, ty; } vw;      /* at: the picture in that row of the page on top. dx: how far it is beside its place. x, y: the zoomed one's middle, in pictures */
+static struct { int row, at, slides; float dx, zoom, zoom_to, x, y; u32 since, tap; float tx, ty; int doc, pages; art_piece part, next; u32 still; } vw;      /* at: the picture in that row of the page on top. dx: how far it is beside its place. x, y: the zoomed one's middle, in pictures */
+static item paper;                                     /* the PDF that is read: then vw.doc is its number (pdf.h), and vw.at the page. part: what is drawn anew of a zoomed page, next: what will be, once it has been still for a moment */
 static int next_picture(int dir, int around)           /* the next one in the row, or -1 */
 {
+  if (vw.doc) { int k = vw.at + dir; return k >= 0 && k < vw.pages ? k : -1; }
   page *p = top_page();
   if (!p || vw.row >= p->rows) return -1;
   row *r = &p->r[vw.row];
@@ -315,13 +319,20 @@ static int next_picture(int dir, int around)           /* the next one in the ro
   if (around && dir > 0 && !p->busy) for (int k = 0; k < vw.at; k++) if (r->items[k].kind == K_IMAGE) return k;
   return -1;
 }
-static void show_picture(int k, float dx) { vw.at = k; vw.dx = dx; vw.zoom = vw.zoom_to = 1; vw.x = vw.y = 0.5f; vw.since = now; }
+static void show_picture(int k, float dx) { vw.at = k; vw.dx = dx; vw.zoom = vw.zoom_to = 1; vw.x = vw.y = 0.5f; vw.since = now; vw.part.wide = vw.next.wide = 0; }
 static void step_picture(int dir, int around)
 {
   int k = next_picture(dir, around);
   if (k >= 0) show_picture(k, vw.dx + (dir > 0 ? pw : -pw));
 }
 static void open_viewer(int r, int k) { memset(&vw, 0, sizeof vw); vw.row = r; show_picture(k, 0); viewer_open = 1; touched = now; page_since = now; }
+static void open_paper(const item *i)
+{
+  if (viewer_open && vw.doc && paper.id == i->id && str_eq(paper.path, i->path)) return;      /* it is open, under its details */
+  item it = *i;                                        /* i may be paper */
+  open_viewer(0, 0);
+  paper = it; vw.doc = pdf_open(&paper);
+}
 
 /* ---- what a press does ---- */
 static int film_problem(const item *i)                 /* why it cannot be played, a text's id; 0: it can */
@@ -366,6 +377,7 @@ static int open_item(int r, int k)
   else if (i.kind == K_SONG && i.playable) return start_songs(&top_page()->r[r], k);
   else if (i.kind == K_VIDEO && !driving && !film_problem(&i)) return start_film(&i);
   else if (i.kind == K_IMAGE) open_viewer(r, k);
+  else if (pdf_is(&i)) open_paper(&i);
   else if (i.kind == K_TEXT) open_page(on_stick(&i) ? FILL_STICK_TEXT : FILL_TEXT, &i);
   else if (i.kind == K_EVENT) { if (top_page()->fill != FILL_EVENTS) open_page(FILL_EVENTS, 0); }
   else if (i.kind != K_NOTICE) open_details(&i);
@@ -489,7 +501,7 @@ static const char *const PRESSED[H_NOTHING + 1] = { [H_FULL] = "full screen", [H
   [H_SHUFFLE_ALL] = "shuffle all", [H_UPDATE_OK] = "update: later", [H_UPDATE_SKIP] = "update: skip this version", [H_SORT] = "sort", [H_GRID] = "list or grid", [H_NEW_FOLDER] = "new folder", [H_CHOOSE] = "choose this folder",
   [H_EVERYWHERE] = "choose everywhere", [H_OPEN] = "open", [H_PLAY_FILM] = "play a film", [H_FAVE] = "favourite", [H_SHARE] = "share", [H_SAVE] = "save", [H_SAVE_STOP] = "stop saving", [H_RENAME] = "rename", [H_DELETE] = "delete",
   [H_DELETE_SURE] = "delete, sure", [H_ENTER] = "enter", [H_PICK] = "a choice", [H_PICKED] = "chosen", [H_CLOSE] = "close", [H_DISMISS] = "dismiss", [H_ZOOM_IN] = "larger", [H_ZOOM_OUT] = "smaller", [H_SLIDES] = "slideshow",
-  [H_VIEW_DETAILS] = "details of the picture", [H_FILM_DETAILS] = "details of the film",
+  [H_VIEW_DETAILS] = "details of the picture", [H_FILM_DETAILS] = "details of the film", [H_PAPER_AGAIN] = "open the document again",
   [H_DELAY_OPEN] = "sound delay", [H_DELAY] = "sound delay, other", [H_QUALITY] = "quality", [H_STICK] = "the USB stick", [H_LOCK] = "lock", [H_PAD_CANCEL] = "no PIN", [H_PIN_SET] = "set a PIN", [H_PIN_CHANGE] = "change the PIN",
   [H_PIN_OFF] = "PIN off", [H_FORGOT] = "forgot the PIN", [H_FORGOT_SURE] = "forgot the PIN, sure" };      /* not the keys, neither the letters nor the digits: any app can read the log */
 static int offline(void) { return login_state != LOGIN_IN && depth && stack[0]->fill == FILL_STICK; }      /* what is on the stick can be had without a login */
@@ -574,7 +586,7 @@ static int act(const spot *s)
   case H_CHOOSE: if (p && choosing) choose_done(p->about.path[0] && !str_eq(p->about.path, "/") ? p->about.path : ""); break;
   case H_EVERYWHERE: if (choosing) choose_done(""); break;
   /* what can be done with one thing */
-  case H_OPEN: details_open = 0; if (subject.kind == K_FOLDER) open_page(FILL_FOLDER, &subject); if (subject.kind == K_TEXT) open_page(on_stick(&subject) ? FILL_STICK_TEXT : FILL_TEXT, &subject); break;
+  case H_OPEN: details_open = 0; if (pdf_is(&subject)) open_paper(&subject); if (subject.kind == K_FOLDER) open_page(FILL_FOLDER, &subject); if (subject.kind == K_TEXT) open_page(on_stick(&subject) ? FILL_STICK_TEXT : FILL_TEXT, &subject); break;
   case H_PLAY_FILM: return start_film(&subject);
   case H_FAVE: if (!busy_with_one()) cloud_fave(&subject, !subject.fav); break;
   case H_SHARE: if (!busy_with_one()) { cloud_link(&subject); open_dialog(D_LINK, 0); } break;
@@ -598,7 +610,8 @@ static int act(const spot *s)
   /* the viewer */
   case H_ZOOM_IN: case H_ZOOM_OUT: vw.zoom_to *= s->id == H_ZOOM_IN ? 1.6f : 0.625f; if (vw.zoom_to < 1.1f) vw.zoom_to = 1; if (vw.zoom_to > 5) vw.zoom_to = 5; touched = now; vw.slides = 0; break;
   case H_SLIDES: vw.slides = !vw.slides; vw.zoom_to = 1; vw.since = now; touched = now - 2500; break;      /* the controls go soon */
-  case H_VIEW_DETAILS: if ((i = item_at(vw.row, vw.at))) { vw.slides = 0; open_details(i); } break;
+  case H_PAPER_AGAIN: vw.doc = 0; open_paper(&paper); break;
+  case H_VIEW_DETAILS: if (vw.doc) open_details(&paper); else if ((i = item_at(vw.row, vw.at))) { vw.slides = 0; open_details(i); } break;
   case H_FILM_DETAILS: player_open = 0; copy = pl.now; open_details(&copy); return UI_STOP;
   case H_DELAY_OPEN: open_dialog(D_DELAY, 0); break;
   case H_DELAY: { int d = s->a ? g_set.delay + 25 * s->a : 0; if (d >= -300 && d <= 500) { g_set.delay = d; set_done(); } touched = now; break; }
@@ -720,6 +733,7 @@ static int viewer_touch(int kind, float x, float y, u32 ticks)
   touched = ticks - touched < 3000 ? ticks - 3000 : ticks;      /* once: the controls come or go */
   return UI_NOTHING;
 }
+static int bar_page(float k) { int n = (int)(k / 0.995f * (float)(vw.pages - 1) + 0.5f); return n < 0 ? 0 : n > vw.pages - 1 ? vw.pages - 1 : n; }
 static int touch(int kind, float x, float y, u32 ticks)
 {
   now = ticks;
@@ -772,7 +786,7 @@ static int touch(int kind, float x, float y, u32 ticks)
     int drag = finger.drag;
     spot s = pressed;
     finger.on = 0; finger.drag = 0; pressed.id = H_NONE;
-    if (drag == 3) { float k = bar_at; bar_at = -1; if (k < 0 || x < -500 || !pl.length) return UI_NOTHING; ui_from = (u32)(k * (float)pl.length); return UI_SEEK; }
+    if (drag == 3) { float k = bar_at; bar_at = -1; if (k < 0 || x < -500) return UI_NOTHING; if (bar_pages) { if (viewer_on() && vw.doc) show_picture(bar_page(k), 0); return UI_NOTHING; } if (!pl.length) return UI_NOTHING; ui_from = (u32)(k * (float)pl.length); return UI_SEEK; }
     if (drag) { if (ticks - finger.t > 90) { *scroll_v = 0; if (finger.r) finger.r->v = 0; } return UI_NOTHING; }      /* held still before it was lifted */
     if (s.id != H_NONE && x >= s.x - 12 && x < s.x + s.w + 12 && y >= s.y - 12 && y < s.y + s.h + 12) return act_once(&s);
   }
@@ -1508,7 +1522,7 @@ static void show_details(float top, float bottom)
   if (!large && ty < y + 134) ty = y + 134;
   y = ty + 6;
   int film = k == K_VIDEO, why = film ? film_problem(i) : 0;
-  const char *say = why ? T(why) : film && driving ? T(S_FILM_PARK) : k == K_DOC || k == K_OTHER ? T(here_ ? S_CANNOT_OPEN_STICK : S_CANNOT_OPEN) : unplayable(i) ? T(S_SONG_NOTE) : 0;
+  const char *say = why ? T(why) : film && driving ? T(S_FILM_PARK) : (k == K_DOC && !pdf_is(i)) || k == K_OTHER ? T(here_ ? S_CANNOT_OPEN_STICK : S_CANNOT_OPEN) : unplayable(i) ? T(S_SONG_NOTE) : 0;
   if (say) {                                           /* honest about what this app cannot do, and what helps instead */
     int m = d_lines(SMALL, 0, 0, say, w - 80, 28, 6, INK, 1, 0);
     float h = 34 + 28 * (float)m;
@@ -1517,7 +1531,7 @@ static void show_details(float top, float bottom)
     y += h + 12;
   }
   if (film && !why && !driving) { button_icon(H_PLAY_FILM, 0, x, y + 6, button_width(T(S_PLAY), I_PLAY) + 40, 64, I_PLAY, T(S_PLAY), B_STRONG); y += 86; }
-  if (k == K_FOLDER || (k == K_TEXT && !driving)) y = action(H_OPEN, y, k == K_FOLDER ? I_FOLDER : I_TEXT, T(S_OPEN), BLUE);
+  if (k == K_FOLDER || ((k == K_TEXT || pdf_is(i)) && !driving)) y = action(H_OPEN, y, k == K_FOLDER ? I_FOLDER : I_TEXT, T(S_OPEN), BLUE);
   if (!here_) {
     y = action(H_FAVE, y, i->fav ? I_STAR_ON : I_STAR, T(i->fav ? S_UNFAVE : S_FAVE), GOLD);
     if (i->can_share && !driving) y = action(H_SHARE, y, I_QR, T(S_SHARE), BLUE);
@@ -1762,16 +1776,48 @@ static void set_up(void)
 }
 
 /* ---- pictures, one at a time ---- */
-static int draw_picture(const item *i, float dx, float zoom, int here_)      /* 1: it is there, 0: on its way, -1: it cannot be had */
+static void sharpen(float x, float y, float w, float h)      /* a zoomed page, which lies there: the part of it on the screen is drawn anew, as fine as the screen */
+{
+  u32 since;
+  float aspect;
+  int failed, slot;
+  if (vw.zoom_to <= 1) { vw.part.wide = vw.next.wide = 0; return; }
+  float l = x > px ? x : px, t = y > py ? y : py, r = x + w < px + pw ? x + w : px + pw, b = y + h < py + ph ? y + h : py + ph;
+  if (r - l < 8 || b - t < 8) return;
+  art_piece z = { vw.doc, vw.at, (int)(r - l + 0.5f), (l - x) / w, (t - y) / h, (r - l) / w, (b - t) / h };
+  if (finger.on || vw.zoom < vw.zoom_to || vw.zoom > vw.zoom_to || memcmp(&z, &vw.next, sizeof z)) { vw.next = z; vw.still = now; moving = 1; }
+  int due = now - vw.still > 160;
+  if (!due) moving = 1;
+  if (due && memcmp(&vw.next, &vw.part, sizeof z)) {   /* the one before stays until the new one is there */
+    if (art_page(&vw.next, 0, now, &since, &aspect, &failed) >= 0 || failed) vw.part = vw.next; else moving = 1;
+  }
+  if (vw.part.wide && (slot = art_page(&vw.part, 0, now, &since, &aspect, &failed)) >= 0) d_art(slot, vw.part.w * w / (vw.part.h * h), x + vw.part.x * w, y + vw.part.y * h, vw.part.w * w, vw.part.h * h, 0, 1);
+}
+static void page_bar(float y, float a)                 /* which page it is, and where to go by pulling */
+{
+  static char t[40];
+  int at = bar_at >= 0 && bar_pages ? bar_page(bar_at) : vw.at;
+  float x = px + 40, w = pw - 80, k = vw.pages > 1 ? (float)at / (float)(vw.pages - 1) : 0, r = bar_at >= 0 ? 15 : 10;
+  fmt(t, sizeof t, "%d / %d", at + 1, vw.pages);
+  if (bar_at >= 0 && bar_pages) { float bw = d_width(BIG, t) + 60; d_box(px + pw / 2 - bw / 2, py + ph / 2 - 45, bw, 90, 20, LIFT, 0.95f); centred(BIG, px + pw / 2, py + ph / 2 + 14, t, bw, INK, 1); }
+  if (vw.pages < 2) return;
+  bar_x = x; bar_w = w; bar_pages = 1;
+  hot(H_BAR, 0, 0, x - 20, y - 30, w + 40, 60);
+  d_box(x, y - 4, w, 8, 4, INK, 0.3f * a); d_box(x, y - 4, w * k, 8, 4, BLUE, a);
+  d_box(x + w * k - r, y - r, 2 * r, 2 * r, r, INK, a);
+}
+static int draw_picture(const item *i, int at, float dx, float zoom, int here_)      /* 1: it is there, 0: on its way, -1: it cannot be had */
 {
   u32 since = 0;
   float aspect = 1, cx = px + pw / 2 + dx, cy = py + ph / 2;
-  int failed, slot = art_get(i, ART_FULL, now, &since, &aspect, &failed);
+  art_piece whole = { vw.doc, at, 0, 0, 0, 0, 0 };
+  int failed, slot = vw.doc ? art_page(&whole, !here_, now, &since, &aspect, &failed) : art_get(i, ART_FULL, now, &since, &aspect, &failed);
   if (slot < 0) {
     if (here_) shown_w = shown_h = 0;
+    if (failed && vw.doc) { d_icon(I_TEXT, cx, cy - 30, 80, FAINT, 1); centred(NORMAL, cx, cy + 50, T(S_PDF_PAGE), pw - 80, DIM, 1); return -1; }
     if (failed) { d_icon(I_IMAGE, cx, cy - 30, 80, FAINT, 1); centred(NORMAL, cx, cy + 50, T(S_NO_PREVIEW), pw - 80, DIM, 1); return -1; }
     float a2 = 1;
-    int small = art_get(i, ART_SMALL, now, &since, &a2, &failed);      /* until then the small one, if it is there already */
+    int small = vw.doc ? -1 : art_get(i, ART_SMALL, now, &since, &a2, &failed);      /* until then the small one, if it is there already */
     if (small >= 0) d_art(small, a2, cx - 130, cy - 130, 260, 260, 16, 0.5f);
     if (here_) dots(cx, cy, 1);
     return 0;
@@ -1787,37 +1833,57 @@ static int draw_picture(const item *i, float dx, float zoom, int here_)      /* 
     if (vw.zoom_to > 1 && vw.zoom >= vw.zoom_to) { vw.x = x; vw.y = y; }
   }
   d_art(slot, aspect, cx - x * w, cy - y * h, w, h, 0, a);
+  if (vw.doc && here_) sharpen(cx - x * w, cy - y * h, w, h);
   return 1;
 }
 static void show_viewer(void)
 {
   static float seen;
   page *p = top_page();
-  item *i = item_at(vw.row, vw.at);
-  if (!p || !i || i->kind != K_IMAGE) { viewer_open = 0; moving = 1; return; }
+  item *i = vw.doc ? &paper : item_at(vw.row, vw.at);
+  if (!p || !i || (!vw.doc && i->kind != K_IMAGE)) { viewer_open = 0; moving = 1; return; }
   clip_to(px, py, pw, ph);
   d_box(px, py, pw, ph, 0, 0, 1);
   if (driving) { vw.slides = 0; closed(py + HEAD, py + ph); header(i->name, 1, 0); return; }
+  if (vw.doc) {
+    const char *why;
+    int state = pdf_state(&vw.pages, &why);
+    if (vw.at >= vw.pages) vw.at = 0;
+    if (state != PDF_OPEN) {                           /* it is being opened, or it cannot be */
+      float cx = px + pw / 2, cy = py + ph / 2;
+      if (state == PDF_FAILED) {
+        float b = button_width(T(S_AGAIN), -1);
+        d_icon(I_TEXT, cx, cy - 110, 80, FAINT, 1); centred_lines(NORMAL, cx, cy - 30, why, pw - 120, 36, 3, INK);
+        button(H_PAPER_AGAIN, 0, cx - b / 2, cy + 80, b, 68, T(S_AGAIN), B_PLAIN);
+      } else dots(cx, cy, 1);
+      header(i->name, 1, 0);
+      return;
+    }
+  }
   if (!(finger.on && finger.drag == 5)) vw.dx = vw.dx > 1 || vw.dx < -1 ? to(vw.dx, 0, 90) : 0;
   vw.zoom = to(vw.zoom, vw.zoom_to, 80);
   u32 s_;
   float a_;
-  int f_, there = draw_picture(i, vw.dx, vw.zoom, 1), next = next_picture(1, vw.slides), prev = next_picture(-1, 0);
-  if (there && next >= 0) { if (vw.dx < 0) draw_picture(item_at(vw.row, next), vw.dx + pw, 1, 0); else art_get(item_at(vw.row, next), ART_FULL, now, &s_, &a_, &f_); }      /* fetched ahead */
-  if (vw.dx > 0 && prev >= 0) draw_picture(item_at(vw.row, prev), vw.dx - pw, 1, 0);
+  int f_, there = draw_picture(i, vw.at, vw.dx, vw.zoom, 1), next = next_picture(1, vw.slides), prev = next_picture(-1, 0);
+  if (vw.doc) {
+    if (there && next >= 0 && vw.zoom_to <= 1) { art_piece z = { vw.doc, next, 0, 0, 0, 0, 0 }; if (vw.dx < 0) draw_picture(i, next, vw.dx + pw, 1, 0); else art_page(&z, 1, now, &s_, &a_, &f_); }
+    if (vw.dx > 0 && prev >= 0) draw_picture(i, prev, vw.dx - pw, 1, 0);
+  } else if (there && next >= 0) { if (vw.dx < 0) draw_picture(item_at(vw.row, next), next, vw.dx + pw, 1, 0); else art_get(item_at(vw.row, next), ART_FULL, now, &s_, &a_, &f_); }      /* fetched ahead */
+  if (!vw.doc && vw.dx > 0 && prev >= 0) draw_picture(item_at(vw.row, prev), prev, vw.dx - pw, 1, 0);
   if (vw.slides) {
     if (next < 0 && !p->busy) vw.slides = 0;
     else if (there && !finger.on && next >= 0 && now - vw.since > (u32)(g_set.slide_secs > 0 ? g_set.slide_secs : 5) * 1000)
       if (art_get(item_at(vw.row, next), ART_FULL, now, &s_, &a_, &f_) >= 0 || f_ || now - vw.since > 60000) step_picture(1, 1);
     moving = 1;
   }
-  int stay = now - touched < 3000;
+  int stay = now - touched < 3000 || (vw.doc && bar_at >= 0);
   seen = to(seen, stay ? 1 : 0, 90);
   if (stay) moving = 1;                                /* until they go */
   if (seen <= 0.02f) return;
   float a = seen, h = HEAD, y = py + ph - 96;
   clip_to(px, py, pw, ph);
-  shades(h + 40, 140, a);
+  if (vw.doc) { d_box(px, py, pw, h, 0, BACK, a); float k = vw.pages > 1 ? 150 : 104; d_box(px, py + ph - k, pw, k, 0, BACK, a); }      /* paper is white: nothing could be read over it */
+  else shades(h + 40, 140, a);
   if (seen < 0.5f) return;                             /* nearly gone: they cannot be pressed any more */
   back_button(h, py + h / 2, a);
   float right = px + pw - 10;
@@ -1826,7 +1892,12 @@ static void show_viewer(void)
   float cx = px + pw / 2, cy = y + 48;
   round_button(H_ZOOM_OUT, I_MINUS, cx - 150, cy, 36, 32, vw.zoom_to > 1 ? INK : FAINT, a);
   round_button(H_ZOOM_IN, I_PLUS, cx - 54, cy, 36, 32, INK, a);
-  round_button(H_SLIDES, vw.slides ? I_PAUSE : I_PLAY, cx + 48, cy, 40, 34, vw.slides ? BLUE : INK, a);
+  if (vw.doc) {
+    static char t[40];
+    fmt(t, sizeof t, "%d / %d", vw.at + 1, vw.pages);
+    centred(NORMAL, cx + 48, cy + 9, t, 130, INK, a);
+    page_bar(y - 24, a);
+  } else round_button(H_SLIDES, vw.slides ? I_PAUSE : I_PLAY, cx + 48, cy, 40, 34, vw.slides ? BLUE : INK, a);
   round_button(H_VIEW_DETAILS, I_MORE, cx + 150, cy, 36, 34, INK, a);
 }
 
@@ -1836,7 +1907,7 @@ static void play_bar(float x, float y, float w, float a)      /* the time, and w
   static char t[24];
   u32 at = bar_at >= 0 ? (u32)(bar_at * (float)pl.length) : pl.at;
   float k = (float)at / (float)pl.length, r = bar_at >= 0 ? 15 : 10;
-  bar_x = x; bar_w = w;
+  bar_x = x; bar_w = w; bar_pages = 0;
   hot(H_BAR, 0, 0, x - 20, y - 34, w + 40, 68);
   if (k > 1) k = 1;
   d_box(x, y - 4, w, 8, 4, INK, 0.22f * a); d_box(x, y - 4, w * k, 8, 4, BLUE, a);
@@ -2100,6 +2171,7 @@ int ui_frame(u32 ticks, rect *film)
   int state = drawn_login = login_state;
   update_drawn = update_ready;
   look_what_came();
+  if (!viewer_open || !vw.doc) pdf_close();            /* however it was left */
   if (did.busy) moving = 1;
   take_renewed();
   if (locked || pad.open) show_pad();                  /* and nothing else: neither pages nor names, pictures or notes */

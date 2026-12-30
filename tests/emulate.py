@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORY = sys.argv[1] if len(sys.argv) > 1 else "direct"
 sys.path.insert(0, os.path.join(HERE, "tests"))
 import mock_nextcloud
+import pdfs
 PKG = os.path.join(HERE, "build", "pkg")
 CPU = os.environ.get("CPU", "A15")
 OUT = os.path.join(HERE, "build", "emulate", CPU + "-" + STORY)
@@ -238,7 +239,7 @@ class Car: sound_free, listener, hu, log, opened, writes, end, told, display = T
 Car.mode, shared, maps = 1, {}, {}                      # the display's mode; the unit's named memories
 Car.stick_room = 8 << 30
 Car.memory = NEVER                                     # the largest piece that the unit gives
-class Gl: calls, bound, unit, blend, tex, shown, shapes, mix, first, size, quads, base, textures = {}, {}, 0, False, {}, [], 0, None, None, None, [], 0, 10
+class Gl: calls, bound, unit, blend, tex, shown, shapes, mix, first, size, quads, base, textures, pages = {}, {}, 0, False, {}, [], 0, None, None, None, [], 0, 10, []
 
 
 class Decoder:
@@ -534,7 +535,7 @@ def on_call(_uc, at, _size, _):
         elif n == "glActiveTexture": Gl.unit = arg(0) - 0x84C0
         elif n == "glBindTexture": Gl.bound[Gl.unit] = arg(1)
         elif n in ("glTexImage2D", "glTexSubImage2D"):
-            w, h = (arg(3), arg(4)) if n == "glTexImage2D" else (arg(4), arg(5)); Gl.tex[Gl.bound[Gl.unit]] = (w, h, arg(6), arg(8))
+            w, h = (arg(3), arg(4)) if n == "glTexImage2D" else (arg(4), arg(5)); Gl.tex[Gl.bound[Gl.unit]] = (w, h, arg(6), arg(8)); Gl.pages += [(w, h, arg(6), tuple(uc.mem_read(arg(8) + (h // 2 * w + w // 2) * 3, 3)))] if arg(6) == 0x1907 and max(w, h) > 700 and arg(8) else []
         elif n == "glVertexAttribPointer" and arg(0) == 0: Gl.corners = arg(5)
         elif n == "glDrawArrays" and arg(0) == 5:
             w, h, _k, a = Gl.tex[Gl.bound[0]]; ms = u32(a); Gl.size = struct.unpack("<16f", uc.mem_read(Gl.corners, 64))
@@ -758,6 +759,10 @@ def into(*names):
 def open_it(n):
     if not until(lambda: sees(n), 9000): scroll_to(n)
     advance(400); tap_on(n)
+def hold_it(n):
+    """a finger kept on a card: its details"""
+    if not until(lambda: sees(n), 9000): scroll_to(n)
+    advance(400); x, y = map(int, where(n)); emit("finger(int,int,int)", 0, x, y); advance(900); emit("finger(int,int,int)", 1, x, y); advance(400)
 def back(): tap(40, 100); advance(700)
 def film_back(): tap(100, 250); advance(300); back()     # the first touch brings the controls back
 
@@ -833,6 +838,21 @@ def story_flow():
     advance(30000); check("with nothing to fetch the registration is given back", [c for c in Net.calls if c[0] == "control"][-1] == ("control", 1), Net.calls[-3:])
     log = the_log(); check("the log has the requests, without who, where and what", "[http]" in log and not [w for w in (kept, "127.0.0.1", "anna", "Anna") if w in log], log[-900:])
     m.tokens.clear(); tap_on("Files"); check("a session that the server has ended is told, and one can sign in again", until(lambda: sees("session has expired"), 20000), screen()[:400])
+
+
+def story_pdf():
+    """a PDF from the server: MuPDF in the program for the unit, with its own small C library"""
+    m = serve(); signed_in(m); photo = mock_nextcloud.picture("p1.jpg", 1600, 1200, 1); files = {"Book.pdf": pdfs.book(5, (1600, 1200, photo)), "Colours.pdf": pdfs.colours(12, junk=3 << 20), "Shut.pdf": pdfs.locked(), "Torn.pdf": pdfs.insurance()[:900]}
+    for k, v in files.items(): m.files["/Papers/" + k] = mock_nextcloud.Node(v, time.time() - 86400, 0)
+    m.files["/Papers"] = mock_nextcloud.Node(None, time.time() - 86400, 0); start(4); into("Papers")
+    def like(c, k): return all(abs(a - b) <= 2 for a, b in zip(c, (17 * k, 0, 128)))
+    def drawn(): return len(re.findall(r"a page: drawn", the_log()))
+    open_it("Colours"); check("a PDF opens", until(lambda: drawn() >= 2, 60000), (screen(), the_log()[-600:])); advance(500); w, h, _, middle = Gl.pages[0]; check("its first page has its size and colour", (w, h) == (1024, 768) and like(middle, 0), Gl.pages[:3]); check("the second is fetched ahead", like(Gl.pages[1][3], 1), Gl.pages[:3])
+    def swipe(): emit("finger(int,int,int)", 0, 650, 500); [(advance(16), emit("finger(int,int,int)", 2, 650 - 50 * i, 500)) for i in range(1, 9)]; emit("finger(int,int,int)", 1, 250, 500); advance(700)
+    n = drawn(); swipe(); check("a swipe leafs on", until(lambda: drawn() > n, 60000), the_log()[-500:]); check("the third is the third", like(Gl.pages[2][3], 2), Gl.pages[:4]); drive(1); check("closed while driving", sees("Not while driving"), screen()); drive(0); tap(40, 100); advance(900)
+    n = drawn(); open_it("Book"); check("one with letters, curves and a photo", until(lambda: drawn() > n + 1, 120000), the_log()[-700:]); tap(384, 450); advance(80); tap(384, 450); advance(1200); check("larger: the part on the screen anew", until(lambda: Gl.pages[-1][0] > 700 and Gl.pages[-1][:2] != Gl.pages[-2][:2], 60000), Gl.pages[-3:])
+    print("      ", re.findall(r"\[pdf\] a page: [^\n]*", the_log())); tap(384, 450); advance(500); tap(40, 100); advance(500); back() if not sees("Shut") else None; open_it("Shut") if sees("Shut") else None; check("one with a password says so", until(lambda: sees("protected with a password"), 20000), (screen(), the_log()[-500:])); back(); open_it("Torn"); check("half of one: shown or told, and nothing hangs", until(lambda: sees("damaged") or drawn() > n + 3, 40000), (screen(), the_log()[-500:])); back(); advance(1500)
+    check("all of it is given back", until(lambda: not [t for t in threads if t.name == "pdf"], 9000), [t.name for t in threads]); check("its names are not in the log", not [k for k in ("Colours", "Book", "Papers", "Shut") if k in the_log()])
 
 
 def story_browse():
@@ -1113,7 +1133,7 @@ def story_decoder():
 # ---- the stick, the driver display, the PIN ----
 def story_stick():
     """a file goes to the stick; songs and films from it play without internet"""
-    m = serve(); pcm = songs(m); signed_in(m); start(4); into("Documents"); open_it("Service receipt"); check("its details", until(lambda: sees("Save to USB stick"), 5000), screen()); tap_on("Save to USB stick"); check("without a stick it says so", until(lambda: sees("No USB stick found"), 9000), screen()); tap_on("OK") if sees("OK") else advance(4000)
+    m = serve(); pcm = songs(m); signed_in(m); start(4); into("Documents"); hold_it("Service receipt"); check("its details", until(lambda: sees("Save to USB stick"), 5000), screen()); tap_on("Save to USB stick"); check("without a stick it says so", until(lambda: sees("No USB stick found"), 9000), screen()); tap_on("OK") if sees("OK") else advance(4000)
     os.makedirs(os.path.dirname(STICK)); Car.stick_room = 100000; tap_on("Save to USB stick"); check("nor on a full one", until(lambda: sees("not enough space"), 9000), (screen(), the_log()[-500:])); tap_on("OK") if sees("OK") else advance(4000)
     Car.stick_room = 8 << 30; check("and nothing lies there", not os.path.isdir(STICK) or not os.listdir(STICK)); tap_on("Save to USB stick"); check("then it is saved", until(lambda: sees("Saved"), 15000), (screen(), the_log()[-500:])); at = os.path.join(STICK, "Service receipt.pdf")
     check("whole, under its name, nothing beside it", open(at, "rb").read() == m.files["/Documents/Service receipt.pdf"].data and [f for f in os.listdir(STICK) if f != "Logs"] == ["Service receipt.pdf"], os.listdir(STICK)); tap_on("OK") if sees("OK") else advance(4000)

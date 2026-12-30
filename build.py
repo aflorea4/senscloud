@@ -15,8 +15,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "ihu"))
+sys.path[:0] = [os.path.join(HERE, "ihu"), os.path.join(HERE, "tools")]
 import manifest  # noqa: E402
+import mupdf  # noqa: E402
 import toolchain  # noqa: E402
 
 SDK, OUT, SRC, CORE = os.path.join(HERE, "ihu", "openihu"), os.path.join(HERE, "build"), os.path.join(HERE, "src"), os.path.join(HERE, "core")
@@ -41,14 +42,21 @@ def program():
             for f in sorted(glob.glob(os.path.join(BR, "src", "**", "*.c"), recursive=True))]
     os.makedirs(os.path.join(out, "faad"), exist_ok=True)
     jobs += [(tc.cc + tc.cflags + FAAD_FLAGS + ["-I", os.path.join(HERE, "ihu", "libc")], f, os.path.join(out, "faad", os.path.splitext(os.path.basename(f))[0] + ".o")) for f in sorted(glob.glob(os.path.join(FAAD, "*.c")))]
-    for f in sorted(glob.glob(os.path.join(CORE, "*.c")) + glob.glob(os.path.join(SRC, "*.c*"))):
+    os.makedirs(os.path.join(out, "mupdf"), exist_ok=True)
+    probed = [c for c in tc.cflags if c != "-mno-stack-arg-probe"]
+    libc = os.path.join(HERE, "ihu", "libc", "pdf")
+    jobs += [(tc.cc + probed + mupdf.UNIT + mupdf.flags(f), f, os.path.join(out, "mupdf", mupdf.name(f))) for f in mupdf.sources()]
+    jobs += [(tc.cc + probed + mupdf.UNIT, os.path.join(libc, "libc.c"), os.path.join(out, "mupdf", "libc.o"))]
+    jobs += [(tc.cc, f, os.path.join(out, "mupdf", o)) for f, o in ((os.path.join(libc, "jump.s"), "jump.o"), (mupdf.fonts(os.path.join(out, "mupdf", "fonts.s"), "unit"), "fonts.o"))]
+    jobs.append((tc.cc + probed + mupdf.UNIT[1:] + mupdf.DEFINES + mupdf.INCLUDES + ["-Wall", "-Wextra", "-I", CORE], os.path.join(CORE, "pdf.c"), os.path.join(out, "pdf.o")))
+    for f in sorted(set(glob.glob(os.path.join(CORE, "*.c"))) - {os.path.join(CORE, "pdf.c")}) + sorted(glob.glob(os.path.join(SRC, "*.c*"))):
         big = os.path.basename(f) in ("mp3.c", "flac.c", "art.c")      # other people's code in them
         cmd = tc.cxx + flags + tc.cxxflags if f.endswith(".cpp") else tc.cc + flags
         jobs.append((cmd + (["-w"] if big else ["-Wframe-larger-than=3900"]), f, os.path.join(out, os.path.splitext(os.path.basename(f))[0] + ".o")))
 
     # other people's code does not change; ours, with its headers and texts (*.def), is compiled anew every time
-    newest = max(os.path.getmtime(h) for d in (BR, FAAD, os.path.join(HERE, "ihu", "libc")) for h in glob.glob(os.path.join(d, "**", "*.h"), recursive=True) + [os.path.abspath(__file__)])
-    theirs = tuple(os.sep + d + os.sep for d in ("br", "faad"))
+    newest = max(os.path.getmtime(h) for d in (BR, FAAD, mupdf.M, os.path.join(HERE, "ihu", "libc")) for h in glob.glob(os.path.join(d, "**", "*.h"), recursive=True) + [os.path.abspath(__file__), mupdf.__file__])
+    theirs = tuple(os.sep + d + os.sep for d in ("br", "faad", "mupdf"))
 
     def one(j):
         if any(d in j[2] for d in theirs) and os.path.exists(j[2]) and os.path.getmtime(j[2]) > max(newest, os.path.getmtime(j[1])): return 0, ""      # does not change
@@ -68,6 +76,7 @@ def package():
     for d in ("qml", "content"): shutil.copytree(os.path.join(HERE, d), os.path.join(pkg, d))
     for f in glob.glob(os.path.join(HERE, "assets", "*.png")) + [exe, os.path.join(HERE, "LICENSE"), os.path.join(HERE, "THIRD-PARTY.md")]:
         shutil.copy(f, pkg)
+    shutil.copy(os.path.join(mupdf.M, "COPYING"), os.path.join(pkg, "LICENSE-MuPDF"))
     manifest.write_manifest(CONF, os.path.join(pkg, "ManifestFile.ini"))
     print("package folder %s (%d kB)" % (pkg, sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(pkg) for f in fs) // 1024))
     return pkg

@@ -14,19 +14,22 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bearssl
 import mock_nextcloud as mock
+sys.path.insert(0, os.path.join(mock.HERE, "tools"))
+import mupdf
+import pdfs
 
 HERE = mock.HERE
 OUT = os.path.join(HERE, "build", "host-ui")
-CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "photo", "qr", "update", "audio", "mp3", "flac")
-PRIVATE = ("anna", "Öberg", "Vinter", "127.0.0.1", "Honey", "IMG_", "Readme", "Documents", "Receipt", "receipt", "Uphill", "Moov", "Service", "made-up", "stick.mp3", "Basic ", "/s/", "730462", "159048", "111111", "000000")
+CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "photo", "qr", "update", "audio", "mp3", "flac", "pdf")
+PRIVATE = ("anna", "Öberg", "Vinter", "127.0.0.1", "Honey", "IMG_", "Readme", "Documents", "Receipt", "receipt", "Uphill", "Moov", "Service", "Tyre", "Budget", "made-up", "stick.mp3", "Basic ", "/s/", "730462", "159048", "111111", "000000")
 T = tempfile.mkdtemp(prefix="ui-test")
 
 
 def build():
-    bearssl.build(OUT)
-    flags = ["-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-missing-field-initializers", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", '-DAPP_VERSION="1.2.3"', "-DPART=300", "-I" + HERE + "/third_party/bearssl/inc", "-I" + HERE + "/core"]
+    bearssl.build(OUT); mu, lib = mupdf.host()
+    flags = ["-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-missing-field-initializers", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", '-DAPP_VERSION="1.2.3"', "-DPART=300", "-I" + HERE + "/third_party/bearssl/inc", "-I" + HERE + "/core", *mu, "-Wno-sign-compare"]
     for c in ("pin", "art"): subprocess.check_call(["cc", *flags, "-Dos_ticks=test_ticks", "-c", "-o", T + "/%s.o" % c, HERE + "/core/%s.c" % c])      # by the test's clock, as the screens
-    subprocess.check_call(["cc", *flags, "-Wl,-undefined,dynamic_lookup", "-o", T + "/ui", HERE + "/tests/ui_test.c", T + "/pin.o", T + "/art.o", HERE + "/tools/host_os.c", *(HERE + "/core/%s.c" % c for c in CORE), OUT + "/libbearssl.a"])
+    subprocess.check_call(["cc", *flags, "-Wl,-undefined,dynamic_lookup", "-o", T + "/ui", HERE + "/tests/ui_test.c", T + "/pin.o", T + "/art.o", HERE + "/tools/host_os.c", *(HERE + "/core/%s.c" % c for c in CORE), OUT + "/libbearssl.a", *lib])
 
 
 def leaks(log):
@@ -54,7 +57,7 @@ def run(m, d, stick, *what):
 def one(job):
     name = "-".join(job); d = os.path.join(T, name); stick = os.path.join(T, name + "-stick")
     os.makedirs(d); os.makedirs(stick + "/Senscloud")
-    m = mock.start()
+    m = mock.start(); m.files["/Documents/Budget.xlsx"] = mock.Node(bytes(9000), 1.75e9, 0); m.files["/Documents/Tyre book.pdf"] = mock.Node(pdfs.book(12), 1.76e9, 0); m.files["/Documents/Shut.pdf"] = mock.Node(pdfs.locked(), 1.76e9, 0)
     open(stick + "/Senscloud/Notes.txt", "w").write("On the stick\n")
     song = next(n.data for p, n in m.files.items() if p.endswith("Uphill.mp3")); open(stick + "/Senscloud/From the stick.mp3", "wb").write(song)
     try:

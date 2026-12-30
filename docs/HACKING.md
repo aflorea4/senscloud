@@ -9,6 +9,8 @@ also compiles on a Mac, where the tests and the preview run it.
 - **The drawing thread** (Qt's scene graph) calls `draw_all`, which calls `ui_frame`. Nothing there waits for the net or the disk.
 - **cloud.c's worker** fills pages and does what the user asked for, one thing after the other, on one kept connection. Saving to the stick has a thread of its own.
 - **art.c** fetches and decodes pictures, **fetch.c** fetches ahead what plays, **player.c** reads and decodes it.
+- **pdf.c** has a thread for as long as a document is open. It reads the file in pieces of 128 kB, keeps the last 3.5 MB of them, and draws into the places that art.c has for
+  large pictures. All that MuPDF takes is counted, 22 MB at most, and given back when the document is closed, also if MuPDF gives up.
 - **src/** has threads for the sound, the decoder and its pictures, the driver display, the reversing camera and the log.
 
 Locks are `os_lock(LOCK_...)`, see `core/os.h`. `browse.c` holds `LOCK_UI` while it calls `cloud.h`, so nothing in there may take it or wait for the net.
@@ -22,6 +24,7 @@ Locks are `os_lock(LOCK_...)`, see `core/os.h`. `browse.c` holds `LOCK_UI` while
 | `cloud.*`, `xml.*`, `json.c`, `ics.*` | settings, sign-in, WebDAV, OCS, CalDAV and its repeating events |
 | `http.*` | HTTP/1.1 and TLS 1.2 (BearSSL) |
 | `art.*`, `photo.*` | previews and covers; large JPEGs made small while they are read |
+| `pdf.*` | the pages of a PDF, drawn by MuPDF; `tools/mupdf.py` says how that is compiled and what is switched off |
 | `pin.*`, `qr.*` | the PIN's hash; QR codes |
 | `fetch.*`, `hls.c` | what plays, fetched ahead; the transcoder's playlists |
 | `mp4.*`, `ts.c`, `media.h` | the containers of films |
@@ -43,6 +46,7 @@ Locks are `os_lock(LOCK_...)`, see `core/os.h`. `browse.c` holds `LOCK_UI` while
 
 - An access violation resets the whole unit. Every length from a server or a file is checked before it is used. No unaligned access, no NEON.
 - A stack frame stays below 3900 bytes (`build.py` warns): the unit hands out a stack page by page.
+- MuPDF is made with stack probes (`__chkstk` in `ihu/libc/pdf/jump.s`) and has a small C library of its own there. Before a call from its depths into TLS: `os_stack()`.
 - Any app can read the log: no name, path, server, user, token or link in `os_log`. Quote a changed log line in `docs/CAR-TEST.md` anew; `tests/assets_test.py` tells.
 - While the car moves: no keyboard, pictures, film, texts, slideshow, deleting. There is no setting for it, and none is wanted.
 
@@ -76,7 +80,7 @@ A setting: a field in `settings` (`cloud.h`), a line in `texts` or `numbers` (`c
 
 ## Versions and their letters
 
-`app.conf` has two: `VersionName` (0.1.1) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
+`app.conf` has two: `VersionName` (0.1.2) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
 
 The unit's software download skips a part that has the version letters it already has, so every package needs higher ones. `build.py car` makes them from `Version`: 1 is BB, 2 is BC,
 and so on. For trying things out give letters of your own below those, `build.py car AA`, then AB. After a release build is installed, trial builds need letters above it.

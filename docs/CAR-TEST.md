@@ -30,6 +30,8 @@ stands for what differs. A line with `ERROR` in it is always worth reporting. No
 
 - [ ] Home, a folder, a photo, a text and the calendar open. `[cloud] page ...: filled after ...`; note the times.
 - [ ] A large phone photo is sharp and upright.
+- [ ] A PDF opens; swipe, pull the bar, zoom in and move: the letters get sharp again. `[pdf] opened: ... pages, ... kB`, `[pdf] a page: drawn, ... ms, ... kB in use`; note the times.
+- [ ] A scanned PDF, and one of more than 20 MB. Note whether a page says that it cannot be shown. `not enough memory`
 - [ ] Save a song to the stick, sign out or go where there is no internet, and play it from "On the USB stick". `[cloud] saved to the stick: yes`, `[player] play: a song from the stick`
 
 ## 4. Music and sound

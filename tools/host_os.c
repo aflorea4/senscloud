@@ -26,6 +26,8 @@ void os_log(const char *f, ...) { char t[1000]; va_list ap; va_start(ap, f); fmt
 typedef struct { void (*fn)(void *); void *arg; } job;
 static void *run(void *p) { job j = *(job *)p; free(p); j.fn(j.arg); return 0; }
 void os_thread(const char *name, void (*fn)(void *), void *arg) { pthread_t t; job *j = malloc(sizeof *j); (void)name; j->fn = fn; j->arg = arg; pthread_create(&t, 0, run, j); pthread_detach(t); }
+void os_thread_deep(const char *name, void (*fn)(void *), void *arg) { pthread_t t; pthread_attr_t a; job *j = malloc(sizeof *j); (void)name; j->fn = fn; j->arg = arg; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20); pthread_create(&t, &a, run, j); pthread_attr_destroy(&a); pthread_detach(t); }
+void os_stack(void) { }
 void os_lock(int l) { pthread_mutex_lock(&locks[l]); }
 void os_unlock(int l) { pthread_mutex_unlock(&locks[l]); }
 void os_random(u8 *p, u32 n) { arc4random_buf(p, n); }

@@ -44,6 +44,14 @@ void os_thread(const char *name, void (*fn)(void *), void *arg)
   j->fn = fn; j->arg = arg;
   thread_start(name, run, j, 256 * 1024, 251);
 }
+void os_thread_deep(const char *name, void (*fn)(void *), void *arg)
+{
+  job *j = ihu_alloc(sizeof *j);
+  if (!j) return;
+  j->fn = fn; j->arg = arg;
+  thread_start(name, run, j, 1024 * 1024, 251);        /* only what is used of it takes memory */
+}
+void os_stack(void) { touch_stack(20); }
 
 void os_random(u8 *p, u32 n)
 {

@@ -211,6 +211,29 @@ static void sign_in(void)
   tap(H_USE_LINK, -1, -1); check("back to the code", until(has_code, 20000)); run_ms(100); approve();
   check("allowed on the phone, it goes on by itself", until(is_in, 20000)); frame(); check("home comes", until(filled, 20000) && top()->fill == FILL_HOME && !top()->error[0]); run_ms(400);
 }
+static int no_waits(void) { return !art_waits(); }
+static int read_yet(void) { int n; const char *why; return pdf_state(&n, &why) != PDF_OPENING; }
+static int shut(void) { int n; const char *why; return pdf_state(&n, &why) == PDF_CLOSED; }
+static void leafed(void) { until(read_yet, 20000); run_ms(500); until(no_waits, 20000); run_ms(60); }
+static int page_there(int k) { u32 s; float a; int f; art_piece z = { vw.doc, k, 0, 0, 0, 0, 0 }; return art_page(&z, 1, t0, &s, &a, &f) >= 0; }
+static int second_there(void) { return page_there(1); }
+static void controls(void) { if (!find_spot(H_ZOOM_IN, -1, -1)) { run_ms(500); tap_at(380, 480); run_ms(400); } }
+static void papers(void)                               /* the PDFs in Documents */
+{
+  open_card("Tyre book.pdf"); leafed(); controls();
+  check("a PDF opens", viewer_open && vw.doc && !details_open && vw.pages == 12 && page_there(0) && sees("Tyre book.pdf") && sees("1 / 12")); check("back is large there, too", big_back()); check("nothing is too small for a finger", large_targets()); check("no slideshow in it", !find_spot(H_SLIDES, -1, -1));
+  check("the next page is there before it is asked for", until(second_there, 20000) && vw.at == 0);
+  swipe(600, 500, 200, 500); run_ms(500); check("a swipe leafs on", vw.at == 1); swipe(200, 500, 600, 500); run_ms(500); check("and back", vw.at == 0); swipe(200, 500, 600, 500); run_ms(500); check("before the first there is none", vw.at == 0 && viewer_open);
+  leafed(); controls();
+  { spot b = copy_of(H_BAR, -1); down(b.x + 30, b.y + 30); run_ms(30); move(b.x + b.w / 2, b.y + 30); run_ms(30); char t[20]; fmt(t, sizeof t, "%d / 12", bar_page(bar_at) + 1); int says = sees(t) && bar_page(bar_at) >= 5 && bar_page(bar_at) <= 6; int r = up(b.x + b.w / 2, b.y + 30); run_ms(60);
+    check("pulling the bar says to which page, and goes there", says && r == UI_NOTHING && vw.at >= 5 && vw.at <= 6 && !player_open); leafed(); controls(); b = copy_of(H_BAR, -1); down(b.x + 30, b.y + 30); run_ms(30); move(b.x + b.w + 80, b.y + 30); run_ms(30); up(b.x + b.w + 80, b.y + 30); run_ms(60); check("to the last one at its end", vw.at == 11); }
+  leafed(); controls(); tap(H_ZOOM_IN, -1, -1); tap(H_ZOOM_IN, -1, -1); run_ms(700); leafed(); check("larger, it is drawn anew as fine as the screen", vw.zoom > 2 && vw.part.wide > 700 && vw.part.w < 0.6f && !memcmp(&vw.part, &vw.next, sizeof vw.part));
+  art_piece was = vw.part; swipe(300, 300, 420, 500); run_ms(500); leafed(); check("and again where it is moved to", vw.at == 11 && memcmp(&was, &vw.part, sizeof was) && !memcmp(&vw.part, &vw.next, sizeof was));
+  drive(1); check("not while the car moves", sees(T(S_MOVING)) && !find_spot(H_ZOOM_IN, -1, -1) && !find_spot(H_BAR, -1, -1)); drive(0); check("parked again, it is still at its page", viewer_open && vw.at == 11);
+  small(); run_ms(200); full(); controls(); tap(H_VIEW_DETAILS, -1, -1); check("its details", details_open && str_eq(subject.name, "Tyre book.pdf")); int doc_ = vw.doc; tap(H_OPEN, -1, -1); check("and from there back into it, as it was", !details_open && viewer_open && vw.doc == doc_ && vw.at == 11);
+  tap(H_BACK, -1, -1); run_ms(100); check("back is the folder, and the document is closed", !viewer_open && shut() && sees("Budget.xlsx"));
+  open_card("Shut.pdf"); leafed(); check("one with a password says so", viewer_open && sees("password") && find_spot(H_PAPER_AGAIN, -1, -1)); doc_ = vw.doc; tap(H_PAPER_AGAIN, -1, -1); leafed(); check("trying again asks anew", vw.doc != doc_ && sees("password")); tap(H_BACK, -1, -1); run_ms(100);
+}
 static void files(void)
 {
   char t[60];
@@ -231,18 +254,21 @@ static void files(void)
   /* a text, a document, a new folder, another name, deleting */
   open_card("Readme.md"); check("a text is shown, with its accents", top()->fill == FILL_TEXT && sees("Welcome") && sees("București")); check("Markdown's stars are not", !sees("**made-up**")); tap(H_BACK, -1, -1); run_ms(100);
   open_card("Documents"); check("a folder says where one is, and how many there are", sees("Files \xE2\x80\xBA Documents") && sees("Items: "));
-  open_card("Service receipt.pdf"); check("a document says that it cannot be opened here", details_open && sees(T(S_CANNOT_OPEN)) && find_spot(H_SHARE, -1, -1) && find_spot(H_SAVE, -1, -1));
+  open_card("Budget.xlsx"); check("a document of another kind says that it cannot be opened here", details_open && sees(T(S_CANNOT_OPEN)) && !find_spot(H_OPEN, -1, -1) && find_spot(H_SHARE, -1, -1) && find_spot(H_SAVE, -1, -1)); tap(H_BACK, -1, -1); run_ms(100);
+  papers();
+  tap(H_DETAILS, 0, card_at("Service receipt.pdf")); check("the details of a PDF offer to open it", details_open && !sees(T(S_CANNOT_OPEN)) && find_spot(H_OPEN, -1, -1) && find_spot(H_SHARE, -1, -1));
   tap(H_SHARE, -1, -1); check("a link to share, as a code", dialog.kind == D_LINK); did_it(); check("with the link under it", strstr(dialog.link, "/s/") && sees("/s/")); tap(H_CLOSE, -1, -1);
   tap(H_FAVE, -1, -1); did_it(); check("a favourite", subject.fav && sees(T(S_FAVE_ADDED))); tap(H_FAVE, -1, -1); did_it(); check("and none again", !subject.fav);
   tap(H_SAVE, -1, -1); did_it(); check("saved onto the stick", !dialog.kind && sees(T(S_SAVED)));
   tap(H_RENAME, -1, -1); check("its name can be typed anew", entry_open == 1 && str_eq(entry, "Service receipt.pdf")); empty(); word("Bill 1.pdf"); tap(H_ENTER, -1, -1); did_it(); came();
   check("the folder has the new name", !entry_open && !details_open && sees("Bill 1.pdf") && !sees("Service receipt.pdf"));
+  drive(1); tap(H_DETAILS, 0, card_at("Bill 1.pdf")); check("no opening while the car moves", details_open && !find_spot(H_OPEN, -1, -1)); drive(0); tap(H_BACK, -1, -1); run_ms(60);
   tap(H_DETAILS, 0, card_at("Bill 1.pdf")); tap(H_DELETE, -1, -1); check("deleting asks first", dialog.kind == D_DELETE);
   { cloud_result r; spot y = copy_of(H_DELETE_SURE, -1); down(y.x + 20, y.y + 20); run_ms(40); cloud_did(&r); check("a touch alone deletes nothing", !r.busy && dialog.kind == D_DELETE); move(y.x - 300, y.y - 300); up(y.x - 300, y.y - 300); run_ms(60);
     cloud_did(&r); check("nor does a finger that slides away", !r.busy && dialog.kind == D_DELETE); }
   tap_cancel(); check("Cancel is Cancel", !dialog.kind && details_open);
   tap(H_DELETE, -1, -1); tap(H_DELETE_SURE, -1, -1); did_it(); came(); check("lifted on it, it is gone", !details_open && !sees("Bill 1.pdf"));
-  tap(H_NEW_FOLDER, -1, -1); tap(H_KEY, 'T', -1); word("rip");      /* it begins with a capital by itself */
+  to_top(); tap(H_NEW_FOLDER, -1, -1); tap(H_KEY, 'T', -1); word("rip");      /* it begins with a capital by itself */
   tap(H_ENTER, -1, -1); did_it(); came(); check("a new folder", sees("Trip"));
 }
 static void pictures(void)

@@ -10,6 +10,8 @@ void *os_alloc(size_t n);                              /* zeroed */
 void os_free(void *p);
 void os_log(const char *f, ...);                       /* any app can read the log: no title, server, user or token */
 void os_thread(const char *name, void (*fn)(void *), void *arg);
+void os_thread_deep(const char *name, void (*fn)(void *), void *arg);      /* with a stack of 1 MB */
+void os_stack(void);                                   /* before a call with large frames, somewhere down a deep stack: 80 kB more of it can be used */
 enum { LOCK_UI, LOCK_JOBS, LOCK_ART, LOCK_PLAY, LOCK_LOGIN, LOCK_FETCH, LOCKS };      /* LOCK_LOGIN: g_set's address, token and device */
 void os_lock(int which);
 void os_unlock(int which);

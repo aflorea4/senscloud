@@ -26,9 +26,10 @@ static void *again(void *p, size_t old, size_t n)
 #define STB_IMAGE_IMPLEMENTATION
 #include "../third_party/stb/stb_image.h"
 
+enum { ART_PAGE = 3 };                                 /* a size, too: a page of a PDF, in the places for whole pictures */
 enum { EMPTY, WANTED, COMING, COME, THERE, NOTHING };  /* COME: decoded, not with OpenGL yet. NOTHING: it cannot be had */
 enum { COVERS = ART_SLOTS - 5, FULLS = ART_SLOTS - 3 };      /* the slots from here on are for covers, and for whole pictures: a large one takes 3 MB */
-static struct { item of; int size, state, w, h, stale; u32 used, since, tint; u8 *rgb; } slots[ART_SLOTS];      /* stale: it is another user's by now */
+static struct { item of; int size, state, w, h, stale, ahead; u32 used, since, tint; u8 *rgb; art_piece z; } slots[ART_SLOTS];      /* stale: it is another user's by now */
 static struct { u32 id, size, until; } bad[100];       /* what could not be had, so that it is not asked for each time it is scrolled past. until: 0, or when to try again */
 static int bad_at;
 volatile int art_news;
@@ -63,6 +64,53 @@ int art_get(const item *it, int size, u32 ticks, u32 *since, float *aspect, int 
   else if (free >= 0) { slots[free].of = *it; slots[free].size = size; slots[free].used = ticks; slots[free].stale = 0; slots[free].state = WANTED; }
   os_unlock(LOCK_ART);
   return r;
+}
+
+/* ---- pages of a PDF: asked for here, drawn by pdf.c's thread ---- */
+int art_page(const art_piece *z, int ahead, u32 ticks, u32 *since, float *aspect, int *failed)
+{
+  int free = -1, found = -1, r = -1;
+  *since = 0; *aspect = 1; *failed = 0;
+  os_lock(LOCK_ART);
+  for (int i = FULLS; i < ART_SLOTS; i++) {
+    if (slots[i].state != EMPTY && !slots[i].stale && slots[i].size == ART_PAGE && !memcmp(&slots[i].z, z, sizeof *z)) { found = i; break; }
+    if (slots[i].state == COMING || slots[i].state == COME) continue;
+    if (slots[i].state == EMPTY) { if (free < 0 || slots[free].state != EMPTY) free = i; }
+    else if (ticks - slots[i].used > 200 && (free < 0 || (slots[free].state != EMPTY && (int)(slots[i].used - slots[free].used) < 0))) free = i;
+  }
+  if (found >= 0) {
+    slots[found].used = ticks; slots[found].ahead = ahead;
+    if (slots[found].state == THERE) { r = found; *since = slots[found].since; *aspect = (float)slots[found].w / (float)slots[found].h; }
+    if (slots[found].state == NOTHING) *failed = 1;
+  } else if (free >= 0) { slots[free].z = *z; slots[free].size = ART_PAGE; slots[free].used = ticks; slots[free].ahead = ahead; slots[free].stale = 0; slots[free].state = WANTED; }
+  os_unlock(LOCK_ART);
+  return r;
+}
+int art_page_wanted(int gen, art_piece *z)
+{
+  int k = -1;
+  u32 now = os_ticks();
+  os_lock(LOCK_ART);
+  for (int i = FULLS; i < ART_SLOTS; i++) if (slots[i].state == WANTED && slots[i].size == ART_PAGE) {
+    if (now - slots[i].used > 1500 && now - slots[i].used < 0x80000000u) { slots[i].state = EMPTY; continue; }      /* leafed past */
+    if (slots[i].z.doc == gen && (k < 0 || slots[i].ahead < slots[k].ahead || (slots[i].ahead == slots[k].ahead && (int)(slots[i].used - slots[k].used) > 0))) k = i;
+  }
+  if (k >= 0) { slots[k].state = COMING; *z = slots[k].z; }
+  os_unlock(LOCK_ART);
+  return k;
+}
+void art_page_come(int k, u8 *rgb, int w, int h)
+{
+  os_lock(LOCK_ART);
+  slots[k].rgb = rgb; slots[k].tint = 0; slots[k].w = w; slots[k].h = h; slots[k].state = rgb ? COME : slots[k].stale ? EMPTY : NOTHING;
+  os_unlock(LOCK_ART);
+  art_news = 1;
+}
+void art_page_end(int gen)
+{
+  os_lock(LOCK_ART);
+  for (int i = FULLS; i < ART_SLOTS; i++) if (slots[i].size == ART_PAGE && slots[i].z.doc == gen && (slots[i].state == WANTED || slots[i].state == COMING)) slots[i].state = EMPTY;
+  os_unlock(LOCK_ART);
 }
 u32 art_tint(const item *it)
 {
@@ -179,7 +227,7 @@ static void loader(void *unused)
     u32 n = 0, now = os_ticks();
     server s;
     os_lock(LOCK_ART);                                 /* the large ones first, and of those what was asked for last: it is what is on the screen */
-    for (int i = 0; i < ART_SLOTS; i++) if (slots[i].state == WANTED) {
+    for (int i = 0; i < ART_SLOTS; i++) if (slots[i].state == WANTED && slots[i].size != ART_PAGE) {
       if (now - slots[i].used > 1500 && now - slots[i].used < 0x80000000u) { slots[i].state = EMPTY; continue; }      /* scrolled past */
       if (k < 0 || slots[i].size > slots[k].size || (slots[i].size == slots[k].size && (int)(slots[i].used - slots[k].used) > 0)) k = i;
     }
