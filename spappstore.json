@@ -6,13 +6,13 @@
     {
       "id": "0x000000C5",
       "name": "Senscloud",
-      "version": "0.1.1",
-      "versionCode": 2,
+      "version": "0.1.2",
+      "versionCode": 3,
       "summary": "Your own Nextcloud in the car: files, photos, music and calendar. Unofficial.",
       "author": "aflorea4",
-      "url": "https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.1.vbf",
-      "size": 1190326,
-      "sha256": "6fa24d74760c3aa17e830f684e9ce74292e19c4d2869fefca27908da787f15d8"
+      "url": "https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.2.vbf",
+      "size": 2820333,
+      "sha256": "f27aaba2a7bacb1903a64b960421248adfdf187f00a488b7d9bf3914e58e13e8"
     }
   ]
 }

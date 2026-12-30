@@ -88,7 +88,7 @@ and so on. For trying things out give letters of your own below those, `build.py
 `tools/make-store.py` writes the list for Homebrew from the finished file. Homebrew reads `spappstore.json` at the top of `main`, and loads the package from
 `packages/`. Both come from raw.githubusercontent.com, the one host that is known to work from a car; release downloads are not. For a release:
 
-    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.1.vbf packages/
-    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.1.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.1.vbf --author aflorea4 --discoverable
+    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.2.vbf packages/
+    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.2.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.2.vbf --author aflorea4 --discoverable
 
 Commit the package and the list together: the size and the checksum have to fit.
