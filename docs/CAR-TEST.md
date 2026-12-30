@@ -33,6 +33,9 @@ stands for what differs. A line with `ERROR` in it is always worth reporting. No
 - [ ] A PDF opens; swipe, pull the bar, zoom in and move: the letters get sharp again. `[pdf] opened: ... pages, ... kB`, `[pdf] a page: drawn, ... ms, ... kB in use`; note the times.
 - [ ] A scanned PDF, and one of more than 20 MB. Note whether a page says that it cannot be shown. `not enough memory`
 - [ ] Save a song to the stick, sign out or go where there is no internet, and play it from "On the USB stick". `[cloud] saved to the stick: yes`, `[player] play: a song from the stick`
+- [ ] Save a folder with folders in it. Hide it, look at the number on the home page, stop it, begin again: it goes on. `[cloud] saved to the stick: yes, ... files, ... left out`; note the time.
+- [ ] Photos: oldest first, and one month.
+- [ ] Leave a PDF on page 3 and open it again. Pause a song, switch the car off and on: **Continue** is on the home page. `[places] ... kept, something played last: yes`
 
 ## 4. Music and sound
 
@@ -60,6 +63,7 @@ Begin with a short, small one (1280x720, H.264). A unit has restarted before whi
 - [ ] With a video on and the brake pressed, choose R: the camera comes at once, the video pauses, and goes on when the camera is gone, not before. `[camera] the car has something else on the screen`, `[player] paused by the camera`, `[camera] the screen is ours again`
 - [ ] The parking sensors are heard.
 - [ ] Drive off while a video plays (**passenger looks**): it stops and says why. `[car] speed level ..., the driver is restricted`, `[player] a film ends: the car moves`
+- [ ] On the road, **the passenger**: `I am a passenger`, the video goes on. Close it, open it again: it asks anew. `[view] a passenger watches: for this film only`
 - [ ] On the road: music goes on; keyboard, pictures, texts and the number pad are closed.
 
 ## 7. PIN lock

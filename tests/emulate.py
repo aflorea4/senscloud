@@ -407,7 +407,7 @@ def on_call(_uc, at, _size, _):
     elif n == "FindFirstFileW":
         d, _, pat = wstr(arg(0)).rpartition("\\")
         d, (a, _, z) = real(d), pat.lower().partition("*")
-        got = sorted((f for f in os.listdir(d) if f.lower().startswith(a) and f.lower().endswith(z)), reverse=True) if os.path.isdir(d) else []      # a stick has no order
+        got = sorted((f for f in os.listdir(d) if f.lower() == pat.lower() or "*" in pat and f.lower().startswith(a) and f.lower().endswith(z)), reverse=True) if os.path.isdir(d) else []      # a stick has no order
         if not got: r = 0xFFFFFFFF
         else: find_data(arg(1), d, got[0]); r = handle([d, got[1:]])
     elif n == "FindNextFileW":
@@ -644,7 +644,7 @@ def until(what, ms=20000):
 
 def place(state):
     global layout
-    layout = {2: (0, 0, 0, 0, 0, 0, 2), 3: (8, 320, 748, 576, 8, 499, 3), 4: (10, 56, 748, 856, 10, 56, 4)}[state]
+    layout = {2: (0, 0, 0, 0, 0, 0, 2), 3: (8, 320, 748, 576, 8, 499, 3), 4: (10, 56, 748, 856, 10, 56, 4), 1: (0, 0, 0, 0, 0, 0, 1)}[state]
     emit("notifyWillSetWidgetState()"); advance(100); emit("notifyDidSetWidgetState()"); advance(100)
 
 
@@ -774,7 +774,7 @@ def scroll_to(s):
 
 
 def fine():
-    if sees("The video was stopped"): tap_on("OK", True); advance(300)
+    if sees("The video was stopped"): tap_on("Cancel", True); advance(300)
 def to_top():
     for _ in range(4): emit("finger(int,int,int)", 0, 400, 400); [(advance(16), emit("finger(int,int,int)", 2, 400, 400 + 40 * i)) for i in range(1, 9)]; emit("finger(int,int,int)", 1, 400, 720); advance(600)
 def drive(on): tell_car(Car.hu, 2, *((3, 1) if on else (0, 0))); advance(400)
@@ -804,7 +804,7 @@ def story_first():
     start(3)
     check("the page knows its place", [props[k] for k in ("safeX", "safeY", "safeWidth", "safeHeight", "freeY")] == [8, 320, 748, 576, 499], props)
     check("small it asks for the full screen, and leaves OpenGL as it was", sees("Open full screen to sign in") and not Gl.blend and Gl.mix == (7, 7, 7, 7), screen())
-    place(2); check("the tile has the app's name", "Senscloud" in tiles, tiles); place(3); tap_on("Full screen", True); check("the button asks the unit for it", len(full_asked) == 1, full_asked)
+    place(2); check("the tile has the app's name", "Senscloud" in tiles, tiles); place(3); advance(200); check("open, the name is taken back, as the app draws it itself", tiles[-1] == "" and sees("Senscloud"), (tiles, screen())); place(1); check("with another app in its place it is given again", tiles[-1] == "Senscloud", tiles); place(3); tap_on("Full screen", True); check("the button asks the unit for it", len(full_asked) == 1, full_asked)
     place(4); advance(10000); check("the address is asked for", sees("Address of your Nextcloud"), screen())
     if not (UPDATE_LIST and UPDATE_LIST[1]): check("nothing goes online before the user connects, not for an update either", not Net.calls and not Net.permits, Net.calls)
     check("the car has not been asked for its sound, nor the decoder opened", not Car.log and not Decoder.log and not Car.told)
@@ -1042,12 +1042,16 @@ def story_noserver():
 
 
 def story_moving():
-    """a film only while parked, and nothing changes that; music goes on"""
+    """a film only while parked, or when a passenger says so for this one time; music goes on"""
     m = serve(); songs(m); put(m, "/Trip/Film.mp4", film("last.mp4", extra=("-bf", "0"))); signed_in(m); start(4); into("Trip"); open_it("Film.mp4"); check("parked it plays", until(lambda: len(Gl.shown) > 40, 9000)); drive(1); advance(800)
-    n = len(Gl.shown); advance(600); check("the car moves: the film ends, silent, and the decoder is given back", len(Gl.shown) == n and silent() and freed() and "a film ends: the car moves" in the_log(), (Decoder.log[-1], the_log()[-500:])); check("and the screen says why", sees("parked") or sees("Not while driving"), screen()); o = Decoder.log.count(("opened",))
+    n = len(Gl.shown); advance(600); check("the car moves: the film ends, silent, and the decoder is given back", len(Gl.shown) == n and silent() and freed() and "a film ends: the car moves" in the_log(), (Decoder.log[-1], the_log()[-500:])); check("and the screen says why", sees("The video was stopped") and sees("must not watch"), screen()); o = Decoder.log.count(("opened",))
     tap(*MIDDLE); advance(800); car_button(PLAY); advance(800); car_button(PLAY); advance(1500); check("no button starts it again", Decoder.log.count(("opened",)) == o and len(Gl.shown) == n, the_log()[-500:])
     if not sees("Film.mp4") or sees("+30"): back()
     tap_on("Film.mp4") if sees("Film.mp4") else None; advance(1500); check("nor does the list", Decoder.log.count(("opened",)) == o and len(Gl.shown) == n, screen()); drive(0); advance(3000); check("standing again it does not go on by itself", len(Gl.shown) == n)
+    drive(1); advance(500)
+    if sees("Cancel"): tap_on("Cancel", True); advance(300)
+    hold_it("Film.mp4"); tap_on("I am a passenger"); check("a passenger is asked, with a warning", sees("Only for passengers") and sees("must not watch"), (screen(), the_log()[-1500:])); advance(400); n = len(Gl.shown); tap(*map(int, where("I am a passenger", True))); check("then it plays on the road, for this once", until(lambda: len(Gl.shown) > n + 40, 9000) and "for this film only" in the_log(), (screen(), the_log()[-600:]))
+    film_back(); advance(800); check("closed, it is over", silent() and freed()); n = len(Gl.shown); tap_on("Film.mp4"); advance(1500); check("and the next time it is asked anew", len(Gl.shown) == n and sees("I am a passenger"), screen()); back(); drive(0); advance(500)
     fine(); open_it("1 Wave"); check("a song", sounds()); drive(1); w = len(Car.writes); advance(3000); check("goes on on the road", len(Car.writes) > w + 280, len(Car.writes) - w); car_button(NEXT); check("the car's buttons work", until(lambda: starts()[-1][3] == "2", 5000), starts()); sounds(); place(2); w = len(Car.writes); advance(3000); check("the app is left: it goes on", len(Car.writes) > w + 280, len(Car.writes) - w)
     if CPU == "A9": back(); back()
 
@@ -1138,6 +1142,8 @@ def story_stick():
     Car.stick_room = 8 << 30; check("and nothing lies there", not os.path.isdir(STICK) or not os.listdir(STICK)); tap_on("Save to USB stick"); check("then it is saved", until(lambda: sees("Saved"), 15000), (screen(), the_log()[-500:])); at = os.path.join(STICK, "Service receipt.pdf")
     check("whole, under its name, nothing beside it", open(at, "rb").read() == m.files["/Documents/Service receipt.pdf"].data and [f for f in os.listdir(STICK) if f != "Logs"] == ["Service receipt.pdf"], os.listdir(STICK)); tap_on("OK") if sees("OK") else advance(4000)
     tap_on("Save to USB stick"); until(lambda: len(os.listdir(STICK)) > 1 and not [f for f in os.listdir(STICK) if f.endswith(".part")] and sees("Saved"), 15000); check("a second time beside it", "Service receipt (2).pdf" in os.listdir(STICK), os.listdir(STICK)); tap_on("OK") if sees("OK") else advance(4000)
+    back(); back(); hold_it("Documents"); check("a folder has its details", sees("Save to USB stick"), screen()); tap_on("Save to USB stick"); docs = {p[11:]: n.data for p, n in m.files.items() if p.startswith("/Documents/") and n.data is not None and p[11:] != "gone.txt"}; there = lambda: {os.path.relpath(os.path.join(d, f), os.path.join(STICK, "Documents")): open(os.path.join(d, f), "rb").read() for d, _, fs in os.walk(os.path.join(STICK, "Documents")) for f in fs}
+    check("a whole folder, with those in it, is there byte for byte", until(lambda: sees("Saved"), 30000) and there() == docs and len(docs) > 1, (sorted(there()), sorted(docs), the_log()[-500:])); advance(4000); tap_on("Save to USB stick"); check("a second time nothing is fetched", until(lambda: len(re.findall(r"saved to the stick: yes, \d+ files, 1 left out", the_log())) == 2, 20000) and there() == docs, (the_log()[-500:], sorted(there()))); advance(4000); shutil.rmtree(os.path.join(STICK, "Documents")); back()
     for k in ("1 Wave.wav", "2 Flat.flac"): shutil.copy(os.path.join(MEDIA, k), STICK)
     f = film("last.mp4", extra=("-bf", "0")); shutil.copy(f, os.path.join(STICK, "Åka hem.mp4")); shutil.copy(film("big.mp4", 2, "2560x1440"), os.path.join(STICK, "Zu groß.mkv")); m.stop(); Net.cut = True; [back() for _ in range(3)]; to_top(); scroll_to("On the USB stick"); tap_on("On the USB stick")
     check("the stick's files, in order", until(lambda: sees("1 Wave"), 9000) and sees("Åka hem"), screen()); n, w = len(Net.asked), len(Car.writes); tap_on("2 Flat"); check("a song from the stick", sounds(9000) and starts()[-1][1], (starts(), the_log()[-600:])); until(lambda: silent(500), 20000); x = played(pcm[1], w); check("every sample of it: %d ms" % x[0], x[0] >= 8900 and not x[3], x)
@@ -1199,6 +1205,25 @@ def story_locked():
     """a start with a PIN and a login"""
     m = serve(); signed_in(m); start(4); until(lambda: sees("Files"), 9000); tap(710, 104); scroll_to("Set a PIN"); tap_on("Set a PIN"); advance(300); pad("314159"); advance(300); pad("314159"); until(lambda: re.search(r"pin=1 \d+ \S{20}", settings()), 20000); advance(500); kept = settings()
     env = {**os.environ, "SENSCLOUD_SETTINGS": kept}; r_ = subprocess.run([sys.executable, os.path.abspath(__file__), "restart"], env=env, capture_output=True, text=True); print(r_.stdout, end=""); check("the next start", r_.returncode == 0, r_.stderr[-600:])
+
+
+def story_places():
+    """a film goes on where it was left, and after the car was off what played last does, too"""
+    import base64, json
+    m = serve(); songs(m); put(m, "/Trip/Long.mp4", film("long.mp4", 50, "320x180")); signed_in(m); start(4); into("Trip"); open_it("Long.mp4"); check("a film", until(lambda: len(Gl.shown) > 300, 40000)); film_back(); advance(800); check("is closed", silent() and freed())
+    open_it("Long.mp4"); check("and goes on from there", until(lambda: sees("Continues where you stopped"), 9000), screen()); check("from the same second on", re.search(r"0:1\d", screen()), screen()); film_back(); advance(800)
+    open_it("1 Wave"); check("a song", sounds()); advance(3000); place(2); advance(500); files_ = {f: open(os.path.join(DATA, f), "rb").read() for f in ("settings.txt", "places.txt", "last.bin")}; check("no name in the places", b"Long" not in files_["places.txt"] and b"Trip" not in files_["places.txt"] and files_["places.txt"].endswith(b"end\r\n"), files_["places.txt"])
+    env = {**os.environ, "SENSCLOUD_FILES": json.dumps({k: base64.b64encode(v).decode() for k, v in files_.items()})}; r_ = subprocess.run([sys.executable, os.path.abspath(__file__), "resumed"], env=env, capture_output=True, text=True); print(r_.stdout, end=""); check("the next start", r_.returncode == 0, r_.stderr[-600:])
+
+
+def story_resumed():
+    """from story_places: another start, with its files"""
+    import base64, json
+    kept = os.environ.get("SENSCLOUD_FILES")
+    if not kept: return
+    os.makedirs(DATA, exist_ok=True)
+    for k, v in json.loads(kept).items(): open(os.path.join(DATA, k), "wb").write(base64.b64decode(v))
+    start(4); check("it offers what played last", until(lambda: sees("Continue") and sees("1 Wave"), 9000), screen()); tap_on("Continue"); check("and it plays", sounds(9000), the_log()[-600:]); check("not from the beginning", not sees("0:00") and starts()[-1][3] == "1", (screen(), starts())); fine()
 
 
 def story_restart():

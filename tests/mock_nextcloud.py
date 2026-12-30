@@ -482,6 +482,11 @@ class One(http.server.BaseHTTPRequestHandler):
             if k == "is-collection": return m.files[p].data is None
             if k == "like": return re.fullmatch(re.escape(lit).replace("%", ".*").replace("_", "."), value(p, e), re.I | re.S) is not None
             if k == "eq": return value(p, e) == lit
+            if k in ("gte", "lt"):                     # as SearchDAV and Nextcloud: a time as ISO 8601
+                import datetime
+                if tag(e.find("{DAV:}prop")[0].tag)[0] != "d:getlastmodified": raise ValueError(k)
+                t = datetime.datetime.strptime(lit, "%Y-%m-%dT%H:%M:%S%z").timestamp()
+                return m.files[p].when >= t if k == "gte" else m.files[p].when < t
             raise ValueError(k)
         where = b.find("{DAV:}where")
         try: hits = [p for p in m.under(top) if where is None or not len(where) or fits(p, where[0])]

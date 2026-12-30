@@ -512,10 +512,11 @@ static DWORD reader(void *unused)
 
 /* ---- the window's thread ---- */
 static int hidden;
-static int held_back(void) { return is_film() && (car_moving || hidden); }      /* a film only while parked and looked at; there is no setting to change that */
+static int not_now(void) { return car_moving && !ui_passenger; }      /* a film only while parked, or when a passenger has said so for this one film; there is no setting for it */
+static int held_back(void) { return is_film() && (not_now() || hidden); }
 static void go(void)                                   /* with LOCK_PLAY */
 {
-  int why = !is_film() ? -1 : !video_there() ? P_NO_DECODER : car_moving ? P_PARKED : video_state == VIDEO_HELD ? P_HELD : -1;
+  int why = !is_film() ? -1 : !video_there() ? P_NO_DECODER : not_now() ? P_PARKED : video_state == VIDEO_HELD ? P_HELD : -1;
   if (why >= 0) { say(why); if (player_state != PLAYER_IDLE) halt = 1; return; }
   say(-1);
   begin = 1; halt = 1;                                 /* ends what is playing; the reader takes halt back when it begins */
@@ -644,7 +645,7 @@ void player_beat(void)
     player_stop();
     if (player_state == PLAYER_IDLE) { os_lock(LOCK_PLAY); if (!begin) list_count = 0; os_unlock(LOCK_PLAY); fetch_close(); }
   }
-  if (player_state != PLAYER_IDLE && !halt && is_film() && (car_moving || ui_locked())) { LOG("[player] a film ends: %s", car_moving ? "the car moves" : "the app is locked"); player_stop(); }      /* the page says why */
+  if (player_state != PLAYER_IDLE && !halt && is_film() && (not_now() || ui_locked())) { LOG("[player] a film ends: %s", not_now() ? "the car moves" : "the app is locked"); player_stop(); }      /* the page says why */
   what_comes();
   reversing();
   if (player_state == PLAYER_PAUSED && paused_by == BY_CAR && sound_ours() && !held_back()) { LOG("[player] the car has given the sound back"); go_on(); }

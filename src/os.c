@@ -170,30 +170,75 @@ static void safe(wchar_t *w)                           /* what FAT and a PC acce
     if (!w[i] || w[i] == '.') w[0] = '_';
   }
 }
+enum { AS_IT_IS, SAFE, SAFE_MADE };
+static int below(wchar_t *to, const char *name, int how)      /* "a/b.jpg" in our folder; to: 330. SAFE: as os_stick_create names it, SAFE_MADE: and the folders above it are made */
+{
+  wchar_t w[204];
+  char part[400];
+  if (!stick(to)) return 0;
+  for (;;) {
+    int k = 0, n = ihu_wcslen(to);
+    while (name[k] && name[k] != '/') k++;
+    if (!k || k >= (int)sizeof part) return 0;
+    memcpy(part, name, (size_t)k); part[k] = 0;
+    if (how == AS_IT_IS && (str_eq(part, ".") || str_eq(part, "..") || str_find(part, "\\") >= 0)) return 0;
+    if (how == SAFE_MADE) CreateDirectoryW(to, 0);
+    to_16(w, how == AS_IT_IS ? 200 : 120, part);
+    if (how != AS_IT_IS) safe(w);
+    if (n + ihu_wcslen(w) > 240) return 0;             /* Windows ends at 260 */
+    wsprintfW(to + n, L"\\%s", w);
+    name += k;
+    if (!*name) return 1;
+    name++;
+  }
+}
+u32 os_stick_room(void)
+{
+  wchar_t w[300];
+  u64 room = 0, all = 0, free_all = 0;
+  int root = 1;                                        /* the stick itself: our folder may not be there yet */
+  if (!stick(w)) return 0;
+  while (w[root] && w[root] != '\\') root++;
+  w[root] = 0;
+  if (!GetDiskFreeSpaceExW(w, &room, &all, &free_all)) return 0;
+  return room >> 42 ? 0xFFFFFFFFu : (u32)(room >> 10);
+}
+static void entry_of(os_entry *e, const WIN32_FIND_DATAW *s)
+{
+  e->folder = (s->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+  e->bytes = e->folder ? 0 : s->nFileSizeHigh ? 0xFFFFFFFFu : s->nFileSizeLow;
+  u64 t = divide_64((u64)s->ftLastWriteTime.hi << 32 | s->ftLastWriteTime.lo, 10000000);
+  e->time = t > 11644473600ull ? (u32)(t - 11644473600ull) : 0;
+}
+int os_stick_there(const char *name, os_entry *e)
+{
+  wchar_t w[330];
+  WIN32_FIND_DATAW s;
+  if (!below(w, name, SAFE)) return 0;
+  HANDLE h = FindFirstFileW(w, &s);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  FindClose(h);
+  memset(e, 0, sizeof *e);
+  entry_of(e, &s);
+  return 1;
+}
 os_file *os_stick_create(const char *name, u32 kb)
 {
-  wchar_t folder[300], w[128];
-  u64 room = 0, all = 0, free_all = 0;
-  if (!stick(folder)) return 0;
+  wchar_t w[330], end[16];
+  if (!os_stick()) return 0;
+  u32 room = os_stick_room();                          /* before a folder is made */
+  if (room < 256 || room - 256 < kb) { LOG("[stick] %u kB are wanted, %u kB are free", kb, room); return 0; }
   os_file *f = ihu_alloc(sizeof *f);
   if (!f) return 0;
-  to_16(w, 120, name);
-  safe(w);
-  int root = 1;                                        /* the stick itself: our folder is made only when there is room */
-  while (folder[root] && folder[root] != '\\') root++;
-  folder[root] = 0;
-  int asked = GetDiskFreeSpaceExW(folder, &room, &all, &free_all);
-  folder[root] = '\\';
-  if (!asked || room >> 10 < (u64)kb + 256) { LOG("[stick] %u kB are wanted, %u kB are free", kb, (u32)(room >> 10)); ihu_free(f); return 0; }
-  CreateDirectoryW(folder, 0);
-  int dot = ihu_wcslen(w), n = dot;
-  while (dot > 0 && w[dot] != '.') dot--;
-  if (dot <= 0 || n - dot > 12) dot = n;
-  wchar_t end[16];
+  if (!below(w, name, SAFE_MADE)) { LOG("[stick] a name is too long"); ihu_free(f); return 0; }
+  int n = ihu_wcslen(w), dot = n, first = n;
+  while (w[first - 1] != '\\') first--;
+  while (dot > first && w[dot] != '.') dot--;
+  if (dot <= first || n - dot > 12) dot = n;
   memcpy(end, w + dot, (size_t)(n - dot + 1) * 2);
   w[dot] = 0;
   for (int k = 1; k < 1000; k++) {
-    if (k == 1) wsprintfW(f->last, L"%s\\%s%s", folder, w, end); else wsprintfW(f->last, L"%s\\%s (%d)%s", folder, w, k, end);
+    if (k == 1) wsprintfW(f->last, L"%s%s", w, end); else wsprintfW(f->last, L"%s (%d)%s", w, k, end);
     if (!ihu_file_exists(f->last)) break;
   }
   wsprintfW(f->part, L"%s.part", f->last);
@@ -217,24 +262,24 @@ static int before(const char *a, const char *b)
 {
   for (;; a++, b++) { int x = *(const u8 *)a, y = *(const u8 *)b; if (x >= 'A' && x <= 'Z') x |= 32; if (y >= 'A' && y <= 'Z') y |= 32; if (x != y || !x) return x < y; }
 }
-int os_stick_list(os_entry *to, int most)
+static int comes(const os_entry *a, const os_entry *b) { return a->folder != b->folder ? a->folder : before(a->name, b->name); }
+int os_stick_list(const char *folder, os_entry *to, int most)
 {
-  wchar_t w[310];
+  wchar_t w[340];
   WIN32_FIND_DATAW s;
   int n = 0;
   if (!stick(w)) return -1;
+  if (folder[0] && !below(w, folder, AS_IT_IS)) return 0;
   wsprintfW(w + ihu_wcslen(w), L"\\*");
   HANDLE h = FindFirstFileW(w, &s);
   if (h == INVALID_HANDLE_VALUE) return 0;
   do {
     os_entry e;
     memset(&e, 0, sizeof e);
-    if (s.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || s.cFileName[0] == '.' || same_end(s.cFileName, ".part") || !to_8(e.name, sizeof e.name, s.cFileName)) continue;
-    e.bytes = s.nFileSizeHigh ? 0xFFFFFFFFu : s.nFileSizeLow;
-    u64 t = divide_64((u64)s.ftLastWriteTime.hi << 32 | s.ftLastWriteTime.lo, 10000000);
-    e.time = t > 11644473600ull ? (u32)(t - 11644473600ull) : 0;
+    if (s.cFileName[0] == '.' || same_end(s.cFileName, ".part") || !to_8(e.name, sizeof e.name, s.cFileName)) continue;
+    entry_of(&e, &s);
     int at = n;
-    while (at > 0 && before(e.name, to[at - 1].name)) at--;
+    while (at > 0 && comes(&e, &to[at - 1])) at--;
     if (at >= most) continue;
     for (int i = n < most ? n : most - 1; i > at; i--) to[i] = to[i - 1];
     to[at] = e;
@@ -245,12 +290,9 @@ int os_stick_list(os_entry *to, int most)
 }
 os_file *os_stick_open(const char *name)
 {
-  wchar_t folder[300], w[200];
-  if (str_find(name, "/") >= 0 || str_find(name, "\\") >= 0 || !stick(folder)) return 0;
   os_file *f = ihu_alloc(sizeof *f);
   if (!f) return 0;
-  to_16(w, 200, name);
-  wsprintfW(f->last, L"%s\\%s", folder, w);
+  if (!below(f->last, name, AS_IT_IS)) { ihu_free(f); return 0; }
   f->f = CreateFileW(f->last, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   if (f->f == INVALID_HANDLE_VALUE) { ihu_free(f); return 0; }
   return f;

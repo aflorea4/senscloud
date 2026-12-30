@@ -21,6 +21,7 @@ typedef struct {
   int slide_secs;                                      /* slideshow: 3, 5, 10 or 30 s for each picture */
   int shuffle, repeat;                                 /* REPEAT_ */
   char music[200], photos[200];                        /* folders to look in, "" for everywhere */
+  int photo_sort;                                      /* 0 newest first, 1 oldest first */
   int cal_days;                                        /* 1, 7, 14 or 30 days of the calendar ahead */
   int drive_status;                                    /* 1: the user status says "Driving" while the car moves. Off at first */
   int display;                                         /* 1: what plays is told to the driver display */
@@ -64,6 +65,7 @@ typedef struct { int title; char more[400]; int shape, count, total, cap, got; i
 #define ROWS 8
 /* total > count: there is more. In FOLDER, FAVES, MUSIC it is how many there are; in PHOTOS and SEARCH the server does not say, and it is count + 1.
  * error with loaded 1: the next part did not come. The title ids of HOME are S_C_RECENT, S_C_FAVES, S_C_COMING. After FOLDER, about has the folder's rights.
+ * PHOTOS: with about.time and about.end only those from that time (UTC) on, and before that one.
  * HOME: recent, favourites, coming events. FOLDER: about.path. PHOTOS and MUSIC: newest first / by folder and name, below the folder of the settings.
  * SEARCH: names with about.name in them. FAVES, EVENTS, NOTICES: all of them. TEXT: a text file, in page.text. */
 enum { FILL_HOME, FILL_FOLDER, FILL_PHOTOS, FILL_MUSIC, FILL_SEARCH, FILL_FAVES, FILL_EVENTS, FILL_NOTICES, FILL_TEXT };
@@ -105,13 +107,13 @@ void cloud_delete(const item *i);                      /* goes to the server's t
 void cloud_link(const item *i);                        /* makes a public read only link, or finds the one there is: in cloud_did.text */
 void cloud_status(int which);                          /* STATUS_ */
 void cloud_dismiss(const item *notice);
-void cloud_save(const item *i);                        /* the file, onto the USB stick */
+void cloud_save(const item *i);                        /* the file, or a folder with all that is in it, onto the USB stick. What is there already is not fetched again */
 void cloud_new_folder(const char *in, const char *name);
 void cloud_rename(const item *i, const char *name);
 void cloud_account(void);                              /* fills cloud_me */
 void cloud_do_cancel(void);                            /* DO_SAVE stops, and what was written of it is deleted */
 enum { STATUS_ONLINE, STATUS_AWAY, STATUS_DND, STATUS_INVISIBLE, STATUS_CLEAR };
-typedef struct { int what, busy, ok, count; u32 done, whole; char text[400]; } cloud_result;      /* count goes up with every one that ends. done of whole: kB. text: the link, or why it failed */
+typedef struct { int what, busy, ok, count, files; u32 done, whole; char text[400]; } cloud_result;      /* files: of a folder, how many are on the stick by now */      /* count goes up with every one that ends. done of whole: kB. text: the link, or why it failed */
 void cloud_did(cloud_result *r);
 typedef struct { int known, status; char name[64], server[64], version[24]; u32 used_mb, free_mb; int free_known; } cloud_info;
 void cloud_me(cloud_info *c);

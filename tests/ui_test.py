@@ -20,7 +20,7 @@ import pdfs
 
 HERE = mock.HERE
 OUT = os.path.join(HERE, "build", "host-ui")
-CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "photo", "qr", "update", "audio", "mp3", "flac", "pdf")
+CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "photo", "qr", "update", "audio", "mp3", "flac", "pdf", "places")
 PRIVATE = ("anna", "Öberg", "Vinter", "127.0.0.1", "Honey", "IMG_", "Readme", "Documents", "Receipt", "receipt", "Uphill", "Moov", "Service", "Tyre", "Budget", "made-up", "stick.mp3", "Basic ", "/s/", "730462", "159048", "111111", "000000")
 T = tempfile.mkdtemp(prefix="ui-test")
 

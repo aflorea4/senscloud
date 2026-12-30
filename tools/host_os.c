@@ -63,19 +63,39 @@ int os_save(const char *name, const void *b, u32 n)    /* beside it and then in 
 struct os_file { int f, writes; char last[1200], part[1210]; };
 static int stick(char *to, size_t cap) { const char *s = getenv("STICK"); struct stat t; if (!s || stat(s, &t)) return 0; snprintf(to, cap, "%s/Senscloud", s); return 1; }
 int os_stick(void) { char p[1000]; return stick(p, sizeof p); }
+static int below(char *to, size_t cap, const char *name, int safe, int make)
+{
+  if (!stick(to, cap)) return 0;
+  while (*name) {
+    char part[400]; int k = (int)strcspn(name, "/");
+    if (!k || k >= (int)sizeof part) return 0;
+    memcpy(part, name, (size_t)k); part[k] = 0;
+    if (!safe && (!strcmp(part, ".") || !strcmp(part, ".."))) return 0;
+    if (safe) { for (char *c = part; *c; c++) if ((u8)*c < 32 || strchr("<>:\"\\|?*", *c)) *c = '_'; if (part[0] == '.') part[0] = '_'; }
+    if (make) mkdir(to, 0755);
+    if (strlen(to) + (size_t)k > 700) return 0;
+    strcat(to, "/"); strcat(to, part);
+    name += k; if (*name) name++;
+  }
+  return 1;
+}
+u32 os_stick_room(void) { const char *r = getenv("STICK_KB"); return os_stick() ? r ? (u32)atoi(r) : 100u << 20 : 0; }      /* as if the stick had 100 GB */
+int os_stick_there(const char *name, os_entry *e)
+{
+  char p[1000]; struct stat t;
+  if (!below(p, sizeof p, name, 1, 0) || stat(p, &t)) return 0;
+  memset(e, 0, sizeof *e); e->folder = S_ISDIR(t.st_mode); e->bytes = t.st_size >> 32 ? 0xFFFFFFFFu : (u32)t.st_size; e->time = (u32)t.st_mtime;
+  return 1;
+}
 os_file *os_stick_create(const char *name, u32 kb)
 {
-  char folder[1000], n[200];
+  char p[1000], end[200] = "";
   struct stat t;
-  if (!stick(folder, sizeof folder) || kb > 100u << 20) return 0;      /* as if the stick had 100 GB */
-  mkdir(folder, 0755);
-  str_copy(n, sizeof n, name);
-  for (char *c = n; *c; c++) if ((u8)*c < 32 || strchr("<>:\"/\\|?*", *c)) *c = '_';
-  if (n[0] == '.' || !n[0]) n[0] = '_';
-  char *dot = strrchr(n, '.'), end[200] = "";
-  if (dot && dot > n) { str_copy(end, sizeof end, dot); *dot = 0; }
+  if (kb + 256 > os_stick_room() || !below(p, sizeof p, name, 1, 1)) return 0;
+  char *first = strrchr(p, '/') + 1, *dot = strrchr(first, '.');
+  if (dot && dot > first) { str_copy(end, sizeof end, dot); *dot = 0; }
   os_file *f = calloc(1, sizeof *f);
-  for (int k = 1; k < 1000; k++) { if (k == 1) snprintf(f->last, sizeof f->last, "%s/%s%s", folder, n, end); else snprintf(f->last, sizeof f->last, "%s/%s (%d)%s", folder, n, k, end); if (stat(f->last, &t)) break; }
+  for (int k = 1; k < 1000; k++) { if (k == 1) snprintf(f->last, sizeof f->last, "%s%s", p, end); else snprintf(f->last, sizeof f->last, "%s (%d)%s", p, k, end); if (stat(f->last, &t)) break; }
   snprintf(f->part, sizeof f->part, "%s.part", f->last);
   f->writes = 1;
   if ((f->f = open(f->part, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0) { free(f); return 0; }
@@ -89,23 +109,24 @@ int os_stick_close(os_file *f, int keep)
   free(f);
   return ok;
 }
-int os_stick_list(os_entry *to, int most)
+int os_stick_list(const char *sub, os_entry *to, int most)
 {
   char folder[1000], p[1300];
   struct dirent **all;
   struct stat t;
   int n = 0;
-  if (!stick(folder, sizeof folder)) return -1;
+  if (!os_stick()) return -1;
+  if (!below(folder, sizeof folder, sub, 0, 0)) return 0;
   int count = scandir(folder, &all, 0, alphasort);
-  for (int i = 0; i < count; i++) {
+  for (int turn = 1; turn >= 0; turn--) for (int i = 0; i < count; i++) {      /* folders first */
     const char *name = all[i]->d_name;
     size_t k = strlen(name);
     snprintf(p, sizeof p, "%s/%s", folder, name);
-    if (n < most && name[0] != '.' && k < sizeof to[n].name && !(k > 5 && !strcmp(name + k - 5, ".part")) && !stat(p, &t) && S_ISREG(t.st_mode)) {
+    if (n < most && name[0] != '.' && k < sizeof to[n].name && !(k > 5 && !strcmp(name + k - 5, ".part")) && !stat(p, &t) && (turn ? S_ISDIR(t.st_mode) : S_ISREG(t.st_mode))) {
       memset(&to[n], 0, sizeof to[n]);
-      str_copy(to[n].name, sizeof to[n].name, name); to[n].bytes = t.st_size >> 32 ? 0xFFFFFFFFu : (u32)t.st_size; to[n].time = (u32)t.st_mtime; n++;
+      str_copy(to[n].name, sizeof to[n].name, name); to[n].bytes = t.st_size >> 32 ? 0xFFFFFFFFu : (u32)t.st_size; to[n].time = (u32)t.st_mtime; if ((to[n].folder = turn)) to[n].bytes = 0; n++;
     }
-    free(all[i]);
+    if (!turn) free(all[i]);
   }
   if (count >= 0) free(all);
   return n;
@@ -113,9 +134,9 @@ int os_stick_list(os_entry *to, int most)
 os_file *os_stick_open(const char *name)
 {
   char folder[1000];
-  if (strchr(name, '/') || !stick(folder, sizeof folder)) return 0;
+  if (!below(folder, sizeof folder, name, 0, 0)) return 0;
   os_file *f = calloc(1, sizeof *f);
-  snprintf(f->last, sizeof f->last, "%s/%s", folder, name);
+  str_copy(f->last, sizeof f->last, folder);
   if ((f->f = open(f->last, O_RDONLY)) < 0) { free(f); return 0; }
   return f;
 }

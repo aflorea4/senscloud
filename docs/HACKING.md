@@ -26,6 +26,7 @@ Locks are `os_lock(LOCK_...)`, see `core/os.h`. `browse.c` holds `LOCK_UI` while
 | `art.*`, `photo.*` | previews and covers; large JPEGs made small while they are read |
 | `pdf.*` | the pages of a PDF, drawn by MuPDF; `tools/mupdf.py` says how that is compiled and what is switched off |
 | `pin.*`, `qr.*` | the PIN's hash; QR codes |
+| `places.*` | where one stopped in a film, recording or PDF, and what played last |
 | `fetch.*`, `hls.c` | what plays, fetched ahead; the transcoder's playlists |
 | `mp4.*`, `ts.c`, `media.h` | the containers of films |
 | `audio.*`, `decode.h`, `mp3.c`, `flac.c`, `aac.c` | songs to samples; the last three wrap other people's decoders |
@@ -48,7 +49,8 @@ Locks are `os_lock(LOCK_...)`, see `core/os.h`. `browse.c` holds `LOCK_UI` while
 - A stack frame stays below 3900 bytes (`build.py` warns): the unit hands out a stack page by page.
 - MuPDF is made with stack probes (`__chkstk` in `ihu/libc/pdf/jump.s`) and has a small C library of its own there. Before a call from its depths into TLS: `os_stack()`.
 - Any app can read the log: no name, path, server, user, token or link in `os_log`. Quote a changed log line in `docs/CAR-TEST.md` anew; `tests/assets_test.py` tells.
-- While the car moves: no keyboard, pictures, film, texts, slideshow, deleting. There is no setting for it, and none is wanted.
+- While the car moves: no keyboard, pictures, texts, slideshow, deleting, and no setting for it. A film only when a passenger has said so (`ui_passenger`): for that one film, never
+  kept, and gone when it ends, when the app is left and when it locks.
 
 ## Add a text
 
@@ -80,7 +82,7 @@ A setting: a field in `settings` (`cloud.h`), a line in `texts` or `numbers` (`c
 
 ## Versions and their letters
 
-`app.conf` has two: `VersionName` (0.1.2) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
+`app.conf` has two: `VersionName` (0.1.3) is what people see, `Version` (1, 2, 3...) what units compare. Raise both for a release.
 
 The unit's software download skips a part that has the version letters it already has, so every package needs higher ones. `build.py car` makes them from `Version`: 1 is BB, 2 is BC,
 and so on. For trying things out give letters of your own below those, `build.py car AA`, then AB. After a release build is installed, trial builds need letters above it.
@@ -88,7 +90,7 @@ and so on. For trying things out give letters of your own below those, `build.py
 `tools/make-store.py` writes the list for Homebrew from the finished file. Homebrew reads `spappstore.json` at the top of `main`, and loads the package from
 `packages/`. Both come from raw.githubusercontent.com, the one host that is known to work from a car; release downloads are not. For a release:
 
-    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.2.vbf packages/
-    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.2.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.2.vbf --author aflorea4 --discoverable
+    .venv/bin/python build.py car && cp build/car/Senscloud_v0.1.3.vbf packages/
+    .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.3.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.3.vbf --author aflorea4 --discoverable
 
 Commit the package and the list together: the size and the checksum have to fit.

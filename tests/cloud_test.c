@@ -369,6 +369,11 @@ static void test_files(void)
   for (int sort = 0; sort < SORTS; sort++) { g_set.sort = sort; p = fill(FILL_FOLDER, "/Many files", ""); for (int k = 1; k < p->r[0].count; k++) check(order(sort, &p->r[0].items[k - 1], &p->r[0].items[k]) < 0, "sort %d at %d", sort, k); page_free(p); }
   g_set.sort = 0;
 
+  { /* photos of a time, and the oldest first */
+    g_set.photo_sort = 1; p = fill(FILL_PHOTOS, "", ""); check(p->loaded && p->rows && p->r[0].count > 5, "%s", p->error); int n = p->rows ? p->r[0].count : 0; for (int k = 1; k < n; k++) check(p->r[0].items[k - 1].time <= p->r[0].items[k].time, "the oldest first");
+    u32 a = n > 3 ? p->r[0].items[2].time : 0, b = n > 3 ? p->r[0].items[n - 2].time : 0; int want = 0; for (int k = 0; k < n; k++) want += p->r[0].items[k].time >= a && p->r[0].items[k].time < b; page_free(p);
+    g_set.photo_sort = 0; p = os_alloc(sizeof *p); p->fill = FILL_PHOTOS; p->about.time = a; p->about.end = b; cloud_fill(p); UNTIL(!p->busy, 20); check(p->loaded && p->rows && want > 0 && p->r[0].count == want, "from one time to another: %d of %d, %s", p->rows ? p->r[0].count : -1, want, p->error);
+    for (int k = 0; p->rows && k < p->r[0].count; k++) check(p->r[0].items[k].time >= a && p->r[0].items[k].time < b, "within it"); page_free(p); }
   p = fill(FILL_PHOTOS, "", "");
   check(p->loaded && p->r[0].count == 11, "%d photos: %s", p->rows ? p->r[0].count : -1, p->error);
   for (int k = 1; p->rows && k < p->r[0].count; k++) check(p->r[0].items[k - 1].time >= p->r[0].items[k].time, "the newest first");
@@ -508,6 +513,23 @@ static void test_acts(void)
   }
   it.size_high = 1; cloud_save(&it); check(!done() && str_eq(said(), T(S_C_TOO_BIG)), "%s", said());
   page_free(p);
+  /* a whole folder, with those in it */
+  if (!real) {
+    p = fill(FILL_FOLDER, "/", ""); i = find(p, "Photos"); if (!i) return; it = *i; page_free(p);
+    char base[500], cmd[1600]; snprintf(base, sizeof base, "%s/stick/Senscloud", data_at);
+    cloud_save(&it); check(done() && !said()[0], "a folder: %s", said()); cloud_did(&r); int files = r.files; check(files >= 11 && r.done == r.whole, "%d files, %u of %u kB", files, r.done, r.whole);
+    snprintf(cmd, sizeof cmd, "test $(find '%s/Photos' -type f | wc -l) -eq %d && test $(find '%s/Photos' -mindepth 1 -type d | wc -l) -ge 1 && test $(find '%s' -name '*.part' | wc -l) -eq 0", base, files, base, base); check(!system(cmd), "they lie there, in their folders");
+    u32 t0 = os_ticks(); snprintf(cmd, sizeof cmd, "touch '%s/before'", base); system(cmd); cloud_save(&it); check(done(), "again: %s", said()); cloud_did(&r); snprintf(cmd, sizeof cmd, "test $(find '%s/Photos' -newer '%s/before' -type f | wc -l) -eq 0 && test $(find '%s/Photos' -type f | wc -l) -eq %d", base, base, base, files);
+    check(!system(cmd) && r.files == files, "what is there is not fetched again (%u ms)", os_ticks() - t0);
+    snprintf(cmd, sizeof cmd, "f=$(find '%s/Photos' -type f | head -1); rm \"$f\"", base); system(cmd); cloud_save(&it); check(done(), "with one gone: %s", said()); snprintf(cmd, sizeof cmd, "test $(find '%s/Photos' -newer '%s/before' -type f | wc -l) -eq 1", base, base); check(!system(cmd), "only that one is fetched");
+    snprintf(cmd, sizeof cmd, "rm -r '%s/Photos'", base); system(cmd);
+    mock("/mock/set?fail=404&only=.jpg&times=1"); cloud_save(&it); check(done() && said()[0], "one that cannot be had is left out, and it says so: %s", said()); cloud_did(&r); check(r.files == files - 1, "%d of %d", r.files, files); mock("/mock/clear");
+    system(cmd); mock("/mock/set?delay=150"); cloud_save(&it); os_sleep(900); cloud_do_cancel(); check(!done() && str_eq(said(), T(S_C_STOPPED)), "stopped: %s", said()); mock("/mock/clear"); snprintf(cmd, sizeof cmd, "test $(find '%s' -name '*.part' | wc -l) -eq 0", base); check(!system(cmd), "nothing half is left");
+    cloud_save(&it); check(done(), "and it goes on from there: %s", said()); cloud_did(&r); check(r.files == files, "all %d", r.files);
+    snprintf(cmd, sizeof cmd, "rm -r '%s/Photos'", base); system(cmd); setenv("STICK_KB", "300", 1); cloud_save(&it); check(!done() && str_eq(said(), T(S_C_NO_STICK)), "too large for the stick: %s", said()); unsetenv("STICK_KB"); snprintf(cmd, sizeof cmd, "test ! -e '%s/Photos'", base); check(!system(cmd), "and nothing was begun");
+    it = (item) { .kind = K_FOLDER, .path = "/No such folder", .name = "No such folder" }; it.who = cloud_who(); cloud_save(&it); check(!done() && said()[0], "one that is gone: %s", said());
+    os_entry e[4]; check(!os_stick_open("../secret") && !os_stick_open("a/../../secret") && os_stick_list("..", e, 4) <= 0, "no way out of the folder");
+  }
 }
 
 /* ---- "Driving" ---- */

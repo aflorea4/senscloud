@@ -115,7 +115,7 @@ static page *top(void) { return stack[depth - 1]; }
 static void came(void) { until(filled, 20000); run_ms(300); }
 static void did_it(void) { run_ms(20); until(done, 20000); run_ms(100); }
 static void full(void) { ui_place(10, 56, 748, 856, 0); run_ms(60); }
-static void small(void) { ui_place(8, 499, 748, 397, 1); run_ms(60); }
+static void small(void) { ui_banner(179); ui_place(8, 499, 748, 397, 1); run_ms(60); }
 static void drive(int on) { ui_moving_car(on); run_ms(60); }
 static void home(void) { for (int i = 0; i < 30 && (depth > 1 || player_open || settings_open || users_open || details_open || viewer_open || entry_open); i++) { dialog.kind = D_NONE; moving = 1; run_ms(20); if (!find_spot(H_BACK, -1, -1)) break; tap(H_BACK, -1, -1); run_ms(60); } came(); }
 static void scroll_to(int id, int a) { for (int i = 0; i < 25 && !(find_spot(id, a, -1) && find_spot(id, a, -1)->h >= 60); i++) { swipe(380, 640, 380, 440); run_ms(1500); } }
@@ -232,6 +232,7 @@ static void papers(void)                               /* the PDFs in Documents 
   drive(1); check("not while the car moves", sees(T(S_MOVING)) && !find_spot(H_ZOOM_IN, -1, -1) && !find_spot(H_BAR, -1, -1)); drive(0); check("parked again, it is still at its page", viewer_open && vw.at == 11);
   small(); run_ms(200); full(); controls(); tap(H_VIEW_DETAILS, -1, -1); check("its details", details_open && str_eq(subject.name, "Tyre book.pdf")); int doc_ = vw.doc; tap(H_OPEN, -1, -1); check("and from there back into it, as it was", !details_open && viewer_open && vw.doc == doc_ && vw.at == 11);
   tap(H_BACK, -1, -1); run_ms(100); check("back is the folder, and the document is closed", !viewer_open && shut() && sees("Budget.xlsx"));
+  open_card("Tyre book.pdf"); leafed(); check("at its last page it begins anew", vw.at == 0); swipe(600, 500, 200, 500); run_ms(500); leafed(); swipe(600, 500, 200, 500); run_ms(500); check("on the third", vw.at == 2); tap_at(380, 480); run_ms(200); controls(); tap(H_BACK, -1, -1); run_ms(100); open_card("Tyre book.pdf"); leafed(); check("opened again, it is where one stopped", vw.at == 2); controls(); tap(H_BACK, -1, -1); run_ms(100);
   open_card("Shut.pdf"); leafed(); check("one with a password says so", viewer_open && sees("password") && find_spot(H_PAPER_AGAIN, -1, -1)); doc_ = vw.doc; tap(H_PAPER_AGAIN, -1, -1); leafed(); check("trying again asks anew", vw.doc != doc_ && sees("password")); tap(H_BACK, -1, -1); run_ms(100);
 }
 static void files(void)
@@ -274,6 +275,12 @@ static void files(void)
 static void pictures(void)
 {
   open_at(1); check("Photos", top()->fill == FILL_PHOTOS && top()->r[0].count > 5);
+  { int all = top()->r[0].count; u32 newest = top()->r[0].items[0].time; check("all of them, the newest first", sees(T(S_ANY_DATE)) && sees(T(S_SORT_NEWEST)));
+    tap(H_PHOTO_SORT, -1, -1); came(); check("the oldest first", sees(T(S_OLDEST)) && top()->r[0].items[0].time < newest && kept("photo_sort=1")); tap(H_PHOTO_SORT, -1, -1); came(); check("and back", top()->r[0].items[0].time == newest);
+    int y, m, d; day_of(local(newest) / 86400, &y, &m, &d); tap(H_PHOTO_DATE, -1, -1); check("a date can be chosen", dialog.kind == D_DATE && sees(T(S_JANUARY)) && sees(T(S_JANUARY + 11))); small(); check("in the small place, too", find_spot(H_DATE, 12, -1) && find_spot(H_DATE, 0, -1) && find_spot(H_DATE, 0, -1)->y + 64 <= 896); full();
+    while (dialog.what > y) tap(H_YEAR, -1, -1); while (dialog.what < y) tap(H_YEAR, 1, -1); tap(H_DATE, m + 1, -1); came(); char t[60]; fmt(t, sizeof t, "%s %d", T(S_JANUARY + m), y); int only = top()->r[0].count > 0; for (int i = 0; i < top()->r[0].count; i++) { int y2, m2; day_of(local(top()->r[0].items[i].time) / 86400, &y2, &m2, &d); only &= y2 == y && m2 == m; } check("only that month", only && top()->r[0].count < all && sees(t));
+    tap(H_PHOTO_DATE, -1, -1); tap(H_YEAR, -1, -1); for (int i = 0; i < 30; i++) tap(H_YEAR, -1, -1); tap(H_DATE, 0, -1); came(); check("a year without any says so", sees(T(S_NO_PHOTOS_THEN))); tap(H_PHOTO_DATE, -1, -1); drive(1); check("not on the road", !dialog.kind && !find_spot(H_PHOTO_DATE, -1, -1)); drive(0);
+    tap(H_PHOTO_DATE, -1, -1); tap(H_DATE, ANY_DATE, -1); came(); check("all dates again", top()->r[0].count == all); }
   { spot s = { 0 }; for (int i = 0; i < spot_count && !s.id; i++) if (spots[i].id == H_CARD && item_at(spots[i].a, spots[i].b)->kind == K_IMAGE) s = spots[i]; tap_at(s.x + s.w / 2, s.y + s.h / 2); run_ms(300); }
   check("a picture fills the screen", viewer_open && find_spot(H_ZOOM_IN, -1, -1)); check("back is large there, too", big_back());
   int at = vw.at; swipe(600, 500, 200, 500); run_ms(500); check("a swipe brings the next one", vw.at > at); swipe(200, 500, 600, 500); run_ms(500); check("and the one before", vw.at == at);
@@ -299,7 +306,13 @@ static void videos(void)
   { spot g = copy_of(H_TOGGLE, -1); int r = down(g.x + 60, g.y + 60); check("pause acts as soon as it is touched", r == UI_TOGGLE && fake.show == SHOW_PLAY); check("and once", up(g.x + 60, g.y + 60) == UI_NOTHING); run_ms(60); }
   fake.at = 50000; run_ms(40); check("back and forward say how far", sees("10\n") && sees("30\n")); check("30 s on", tap(H_LATER, -1, -1) == UI_SEEK && ui_from == 80000); check("10 s back", tap(H_EARLIER, -1, -1) == UI_SEEK && ui_from == 70000);
   { spot b = copy_of(H_BAR, -1); down(b.x + 60, b.y + 30); run_ms(30); move(b.x + b.w / 2, b.y + 30); run_ms(30); check("pulling the bar", up(b.x + b.w / 2, b.y + 30) == UI_SEEK && ui_from > 90000 && ui_from < 110000); }
-  tap(H_TOGGLE, -1, -1); drive(1); check("the car moves: it closes and says why", !player_open && dialog.kind == D_SAY && sees(T(S_FILM_PARK))); does(UI_STOP); run_ms(60); tap(H_CLOSE, -1, -1);
+  tap(H_TOGGLE, -1, -1); drive(1); check("the car moves: it closes and says why", !player_open && dialog.kind == D_PASSENGER && sees(T(S_FILM_STOPPED)) && !ui_passenger); does(UI_STOP); run_ms(60);
+  { int s3 = started; check("a passenger may go on with it, from the same place", tap(H_PASSENGER_SURE, -1, -1) == UI_START && started == s3 + 1 && ui_passenger && player_open && ui_from > 90000 && ui_from < 110000); run_ms(100); check("and it stays open while driving", player_open && fake.film);
+    check("closed, that is over", tap(H_BACK, -1, -1) == UI_STOP && (run_ms(60), !ui_passenger)); open_card("Moov first.mp4"); check("the next time it is asked again", details_open && !player_open && find_spot(H_PASSENGER, -1, -1) && !find_spot(H_PLAY_FILM, -1, -1));
+    tap(H_PASSENGER, -1, -1); check("with a warning", dialog.kind == D_PASSENGER && sees(T(S_PASSENGER_TEXT))); tap_cancel(); check("no is no", !ui_passenger && !player_open && started == s3 + 1);
+    tap(H_PASSENGER, -1, -1); tap(H_PASSENGER_SURE, -1, -1); check("yes is yes", ui_passenger && player_open); run_ms(60); ui_shown(0); ui_shown(1); check("leaving the app ends it", !ui_passenger); does(UI_STOP); player_open = 0; run_ms(60); dialog.kind = D_NONE; drive(0); run_ms(60);
+    open_card("Moov first.mp4"); check("parked it goes on where it was, without a question", player_open && ui_from > 90000 && ui_from < 110000 && !ui_passenger); run_ms(60); does(UI_STOP); player_open = 0; run_ms(60);
+    drive(1); }
   { int s1 = started; open_card("Moov last.mp4"); check("and none begins then", started == s1 && !player_open); drive(0); if (details_open) tap(H_BACK, -1, -1); run_ms(100); }
   int s2 = started; open_card("Film.mkv"); check("one for the server's transcoder", started == s2 + 1 && ui_queue[0].playable == 2 && find_spot(H_QUALITY, -1, -1));
   fake.at = 5000; fake.length = 8000; run_ms(60); tap(H_QUALITY, -1, -1); check("offers its quality", dialog.kind == D_PICK && dialog.what == P_QUALITY);
@@ -332,6 +345,8 @@ static void others(void)
   tap(H_UPDATE_SKIP, -1, -1); update_seen = 0; moving = 1; run_ms(50); check("Skip this version: never again", !sees("9.8.7") && kept("skip_update=9.8.7")); str_copy(update_version, sizeof update_version, "9.8.8"); moving = 1; run_ms(50); check("but the one after it", sees("9.8.8")); update_ready = 0; moving = 1; run_ms(50);
   /* the stick */
   scroll_to(H_STICK, -1); tap(H_STICK, 0, -1); came(); check("On the USB stick is what was saved", top()->fill == FILL_STICK && sees("Service receipt.pdf"));
+  home(); open_at(0); { int k = card_at("Documents"); tap(H_DETAILS, 0, k); check("a folder can be saved", details_open && find_spot(H_SAVE, -1, -1)); tap(H_SAVE, -1, -1); if (is_saving()) { check("the dialog can be hidden", dialog.kind == D_SAVE); tap(H_CLOSE, -1, -1); } did_it(); check("all of it is saved, but for one that the server refuses", did.ok && did.files > 3 && did.text[0] && sees(did.text)); tap(H_BACK, -1, -1); run_ms(100); }
+  home(); scroll_to(H_STICK, -1); tap(H_STICK, 0, -1); came(); check("the folder comes first on the stick", item_at(0, 0) && item_at(0, 0)->kind == K_FOLDER && sees("Documents")); open_card("Documents"); came(); check("and can be opened", depth == 3 && top()->fill == FILL_STICK && top()->r[0].count > 1 && sees("Documents") && str_find(item_at(0, 0)->path, "usb:Documents/") == 0); open_card("Budget.xlsx"); check("what is in it has its details", details_open && !find_spot(H_SAVE, -1, -1)); tap(H_BACK, -1, -1); run_ms(100); tap(H_BACK, -1, -1); run_ms(200);
   { int s0 = started; open_card("From the stick.mp3"); check("a song from there plays", started == s0 + 1 && str_eq(ui_queue[ui_at].path, "usb:From the stick.mp3")); does(UI_STOP); run_ms(60); }
   home();
 }
@@ -354,7 +369,20 @@ static void people(void)
   { spot y = copy_of(H_LOGOUT_SURE, -1); down(y.x + 20, y.y + 20); run_ms(40); check("a touch alone does not sign out", g_set.token[0]); up(y.x + 20, y.y + 20); }
   until(settled, 20000); run_ms(100); check("then the login is gone", login_state == LOGIN_NONE && !g_set.token[0] && !depth && kept("token=\r\n"));
 }
-static void story(void) { sign_in(); files(); pictures(); videos(); music(); others(); setting_page(); people(); }
+static void places(void)                               /* where one stopped, over a new start of the app */
+{
+  item a, b, d; memset(&a, 0, sizeof a); str_copy(a.path, sizeof a.path, "/Books/One.mp3"); str_copy(a.name, sizeof a.name, "One.mp3"); a.kind = K_SONG; a.id = 501; a.playable = 1; b = a; str_copy(b.path, sizeof b.path, "/Films/Two.mp4"); b.kind = K_VIDEO; b.id = 502; d = a; str_copy(d.path, sizeof d.path, "/Three.pdf"); d.kind = K_DOC; d.id = 503;
+  place_keep(&a, 3000, 900000); check("the very beginning is not kept", !place_of(&a)); place_keep(&a, 400000, 900000); place_keep(&b, 60000, 100000); place_keep(&d, 4, 9); check("each has its place", place_of(&a) == 400000 && place_of(&b) == 60000 && place_of(&d) == 4);
+  place_keep(&b, 80000, 100000); place_keep(&d, 8, 9); check("at the end it is forgotten", !place_of(&b) && !place_of(&d)); place_keep(&b, 60000, 100000);
+  item q[60]; for (int i = 0; i < 60; i++) { q[i] = a; q[i].id = 600 + (u32)i; fmt(q[i].path, sizeof q[i].path, "/Q/%d.mp3", i); } last_keep(q, 60, 50); last_at(&q[51], 77000); places_save(1);
+  { char *t = 0; u32 n; t = (char *)os_load("places.txt", &n); check("no name is in that file", t && str_find(t, "One") < 0 && str_find(t, "Films") < 0); os_free(t); }
+  places_load(); moving = 1; check("and after a new start they are there", place_of(&a) == 400000 && place_of(&b) == 60000);
+  int at; u32 ms; int n = last_queue(ui_queue, QUEUE_MOST, &at, &ms); check("what played last, too: the song, its place and those around it", n == 40 && ui_queue[at].id == 651 && ms == 77000 && ui_queue[n - 1].id == 659 && ui_queue[at].who == cloud_who());
+  home(); to_top(); run_ms(400); check("the first page offers it", find_spot(H_CONTINUE, -1, -1) && sees("One.mp3")); { int s0 = started; check("and it goes on", tap(H_CONTINUE, -1, -1) == UI_START && started == s0 + 1 && ui_from == 77000 && ui_queue[ui_at].id == 651); } run_ms(60); does(UI_STOP); player_open = 0; run_ms(60);
+  char keep_[80]; str_copy(keep_, sizeof keep_, g_set.user); str_copy(g_set.user, sizeof g_set.user, "somebody"); item i; check("another user does not see it", !last_there(&i) && !place_of(&a)); str_copy(g_set.user, sizeof g_set.user, keep_);
+  os_save("places.txt", "1 2 3\r\nla", 9); os_save("last.bin", "damaged", 7); places_load(); check("damaged files are nothing", !place_of(&a)); for (int k = 0; k < 500; k++) { a.id = (u32)k; fmt(a.path, sizeof a.path, "/n%d", k); place_keep(&a, 20000 + (u32)k, 900000); } check("the oldest make room", place_of(&a) == 20499); places_forget(); check("signing out forgets all", !place_of(&a) && !last_there(&i)); home();
+}
+static void story(void) { sign_in(); files(); pictures(); videos(); music(); places(); others(); setting_page(); people(); }
 
 /* ---- the lock ---- */
 #define PIN_A "730462"

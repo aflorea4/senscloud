@@ -199,7 +199,7 @@ public:
   {
     if (!sysui) return;
     SystemUI_LayoutInfo l = sysui->getWidgetAttribute();
-    int now = l.layoutState == 2 ? 1 : 2;
+    int now = l.layoutState == 3 || l.layoutState == 4 ? 2 : 1;      /* open: cleared. Else the unit may show it at any time: collapsed, or with another app in the place */
     if (described != now) { described = now; describe(sysui, now == 1); }
     if (changing && l.layoutState != 3 && l.layoutState != 4) return;      /* on its way out: as it is until onDid */
     if (l.x != last.x || l.y != last.y || l.width != last.width || l.height != last.height || l.secondaryY != last.secondaryY || l.layoutState != last.layoutState) {
@@ -248,6 +248,7 @@ private:
   {
     int top = last.layoutState == 3 && last.secondaryY > last.y && last.secondaryY < last.y + last.height - 100 ? last.secondaryY : last.y;
     put("safeX", last.x); put("safeY", last.y); put("safeWidth", last.width); put("safeHeight", last.height); put("freeY", top);
+    ui_banner(top - last.y);
     ui_place(last.x, top, last.width, last.y + last.height - top, last.layoutState == 3);
     view->quickWindow()->update();
   }

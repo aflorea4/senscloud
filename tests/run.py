@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITES = ("audio", "film", "divide", "cloud", "ui", "qr", "assets", "libc", "pdf")
-STORIES = [s for s in re.findall(r"(?m)^def story_(\w+)", open(os.path.join(HERE, "emulate.py"), encoding="utf-8").read()) if s not in ("restart", "live")]      # restart: from another one
+STORIES = [s for s in re.findall(r"(?m)^def story_(\w+)", open(os.path.join(HERE, "emulate.py"), encoding="utf-8").read()) if s not in ("restart", "resumed", "live")]      # restart, resumed: from another one
 asked = sys.argv[1:]
 cpus = [a for a in asked if a in ("A9", "A15")] or ["A15", "A9"]
 asked = [a for a in asked if a not in ("A9", "A15")]

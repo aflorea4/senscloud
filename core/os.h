@@ -24,12 +24,14 @@ int os_save(const char *name, const void *p, u32 n);
 /* a file on the first USB stick, in its Senscloud folder. name: made safe for FAT by os_stick_create, which never overwrites: "a (2).jpg" */
 typedef struct os_file os_file;
 int os_stick(void);                                    /* 1: there is a stick */
-os_file *os_stick_create(const char *name, u32 kb);    /* 0: no stick, or no room for that much */
+os_file *os_stick_create(const char *name, u32 kb);    /* 0: no stick, or no room for that much. "a/b.jpg": in a folder, which is made, too */
+u32 os_stick_room(void);                               /* kB that are free, 0: no stick */
 int os_stick_write(os_file *f, const u8 *p, u32 n);    /* 0: failed */
 int os_stick_close(os_file *f, int keep);              /* keep 0: deletes it. 1: it is safely there */
 /* what lies in that folder: the files whose names do not begin with a dot, by name. Gives how many, -1: no stick. bytes: 0xFFFFFFFF for 4 GB and more. time: UTC, seconds since 1970 */
-typedef struct { char name[160]; u32 bytes, time; } os_entry;
-int os_stick_list(os_entry *to, int most);
+typedef struct { char name[160]; u32 bytes, time; int folder; } os_entry;
+int os_stick_list(const char *folder, os_entry *to, int most);      /* folder: "" the first one, or "a/b". Folders come first */
+int os_stick_there(const char *name, os_entry *e);     /* 1: os_stick_create has made it before, or its folder; e: without the name */
 os_file *os_stick_open(const char *name);              /* one of those names. 0: it is gone */
 int os_stick_read(os_file *f, u32 at, u8 *p, u32 n);   /* from byte `at` on: bytes, 0 at the end, -1 the stick is gone. Close with os_stick_close(f, 1) */
 

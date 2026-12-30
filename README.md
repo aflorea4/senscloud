@@ -67,14 +67,17 @@ while to show up.
 - **Files**: folders as a list or as tiles, sorted by name, date or size, and a search by name. For each file: add to favorites, rename, delete
   (it goes to the deleted files of your Nextcloud), and a public read-only link shown as a QR code, to open on a phone. New folders too. Anyone who has such a link can see
   the file, until you remove the link in Nextcloud.
-- **Save to USB stick** puts a copy of a file on a stick, in the folder `Senscloud`. The page **On the USB stick** shows what is there and plays
+- **Save to USB stick** puts a copy on the stick, in the folder `Senscloud`: of a file, or of a folder with all that is in it. A folder that was stopped on the
+  way goes on from there, and what is on the stick already is not fetched again. The page **On the USB stick** shows what is there and plays
   or opens it without internet, also before you have signed in.
-- **Photos** on the full screen, newest first, with a slideshow. **Texts** can be read in the app.
+- **Photos** on the full screen, newest or oldest first, or only those of one month or year, with a slideshow. **Texts** can be read in the app.
 - **PDFs** open in the app, from your Nextcloud or from the USB stick: swipe from page to page, pull the bar to go further, and zoom in up to five times. Only what a page
   needs is loaded, not the whole file.
 - **Music**: mp3, flac, wav and m4a (AAC), with title, artist and cover, shuffle and repeat. It plays on when you leave the app or drive. The driver display
   shows what plays, and the car's own buttons for play, pause, next and previous are listened to.
 - **Videos** while parked: see [Videos](#videos).
+- **It goes on where you stopped**: in a video, a PDF, and a recording of ten minutes or more. After the car was off, **Continue** on the home page
+  brings back what played last.
 - **Calendar**: the events of the next 1 to 30 days. **Notifications** of your Nextcloud, and your **status** there: set by hand, or "Driving" by itself
   while the car moves (off at first).
 - When another source takes the sound, it pauses, and goes on when the car gives the sound back, but not if you had paused it. While the reversing camera is up
@@ -83,7 +86,8 @@ while to show up.
 - **PIN lock**, if you want one: see [PIN lock](#pin-lock).
 - In English, Romanian, German, French, Spanish, Italian, Dutch and Swedish. Hold a letter on the keyboard for its accents.
 
-While the car moves there is no keyboard, picture, video, text, PDF, slideshow or deleting. Music, lists and the calendar stay. No setting changes that.
+While the car moves there is no keyboard, picture, video, text, PDF, slideshow or deleting. Music, lists and the calendar stay. For a video a passenger
+can say so, for that one video: see [Videos](#videos).
 
 ## What it does not
 
@@ -91,6 +95,7 @@ While the car moves there is no keyboard, picture, video, text, PDF, slideshow o
 - Upload anything, or edit files, texts or events.
 - Work offline, but for what you saved to a USB stick before.
 - Show office files, beyond a picture of the first page if your server makes one. Share them with a phone, or save them to USB.
+- Sort photos by when they were taken: it goes by the date of the file, which the Nextcloud apps keep when they upload.
 - Open PDFs that ask for a password, follow links in them or fill in forms. Chinese, Japanese and Korean letters show only if the file brings its fonts along, and pictures in the
   JPEG 2000 format, which some scanners make, stay empty. A page that needs more memory than the car has is not shown, and the app says so: some scans in colour are like that.
 - Read end-to-end encrypted folders.
@@ -100,7 +105,11 @@ While the car moves there is no keyboard, picture, video, text, PDF, slideshow o
 ## Videos
 
 Videos need the video decoder of the **IHU 3.2** (`libomxr_core.dll`). On a unit without it a note says so in place of the play button; all the rest of
-the app works there. They play **only while parked**: when the car starts to move the video stops, and the app says why.
+the app works there. They play **while parked**: when the car starts to move the video stops, and the app says why.
+
+**A passenger** can go on watching: press **I am a passenger**. That counts for this one video only. It is over when the video ends or is closed, when you
+leave the app, and when the app locks. There is no setting that keeps it on. The driver must not watch, and in many countries a video in the driver's
+view is against the law, whoever it is for. The app cannot tell who presses the button: that is on you.
 
 | Video | How it plays |
 |---|---|
@@ -171,7 +180,7 @@ Version 0.1.2, in a Volvo XC40 with an IHU 3.2. These worked:
 - The reversing camera: it comes up while the app is in use, and afterwards the app is back and goes on working
 - Finding one's way around the app in general
 
-**Known bug:** in the tile, the space at the top is not quite right.
+**Known bug in 0.1.2:** in the tile, the strip at the top stays empty and the app's name is missing at times. Both are changed since, and wait to be seen in a car.
 
 Not reported from a car yet: signing in by QR code, the car's play, next and previous buttons, the driver display, phone calls, the calendar, saving to a USB stick, and long use.
 

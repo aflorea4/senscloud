@@ -7,6 +7,7 @@
 #include "pdf.h"
 #include "audio.h"
 #include "pin.h"
+#include "places.h"
 #include "qr.h"
 #include "update.h"
 
@@ -18,6 +19,8 @@ enum { INK = 0xF2F4F8, DIM = 0xA7B1C2, FAINT = 0x7E8A9E, CARD = 0x161B25, LIFT =
 item ui_queue[QUEUE_MOST];
 int ui_count, ui_at;
 u32 ui_from;
+volatile int ui_passenger;
+static float banner;                                   /* above py, under the unit's own banner */
 int ui_video;
 
 static float px, py, pw, ph;
@@ -37,7 +40,7 @@ static int did_seen;                                   /* the last result that w
 enum { H_NONE, H_FULL, H_BACK, H_SETTINGS, H_CARD, H_DETAILS, H_ALL, H_AGAIN, H_TILE, H_KEY, H_FIELD, H_SHOW_PASSWORD, H_CHECK, H_CONNECT, H_LOGIN, H_USE_PASSWORD, H_USE_LINK, H_OTHER,
   H_SET, H_LOGOUT, H_LOGOUT_SURE, H_TOGGLE, H_LATER, H_EARLIER, H_BAR, H_NEXT, H_PREV, H_OPEN_PLAYER, H_STOP, H_SHUFFLE, H_REPEAT, H_SEARCH, H_FIND,
   H_USERS, H_USER, H_ADD_USER, H_CANCEL_ADD, H_SHUFFLE_ALL, H_UPDATE_OK, H_UPDATE_SKIP, H_SORT, H_GRID, H_NEW_FOLDER, H_CHOOSE, H_EVERYWHERE,
-  H_OPEN, H_PLAY_FILM, H_FAVE, H_SHARE, H_SAVE, H_SAVE_STOP, H_RENAME, H_DELETE, H_DELETE_SURE, H_ENTER, H_PICK, H_PICKED, H_CLOSE, H_DISMISS,
+  H_OPEN, H_PLAY_FILM, H_PASSENGER, H_PASSENGER_SURE, H_CONTINUE, H_SAVE_SHOW, H_PHOTO_SORT, H_PHOTO_DATE, H_DATE, H_YEAR, H_FAVE, H_SHARE, H_SAVE, H_SAVE_STOP, H_RENAME, H_DELETE, H_DELETE_SURE, H_ENTER, H_PICK, H_PICKED, H_CLOSE, H_DISMISS,
   H_ZOOM_IN, H_ZOOM_OUT, H_SLIDES, H_VIEW_DETAILS, H_PAPER_AGAIN, H_FILM_DETAILS, H_DELAY_OPEN, H_DELAY, H_QUALITY, H_STICK, H_LOCK, H_PIN, H_PAD_CANCEL, H_PIN_SET, H_PIN_CHANGE, H_PIN_OFF, H_FORGOT, H_FORGOT_SURE, H_NOTHING };
 typedef struct { short id; int a, b; float x, y, w, h; } spot;
 static spot spots[260];
@@ -105,16 +108,17 @@ enum { FILL_STICK = 100, FILL_STICK_TEXT };            /* pages that need no ser
 static int on_stick(const item *i) { return i->path[0] == 'u' && i->path[1] == 's' && i->path[2] == 'b' && i->path[3] == ':'; }      /* "usb:name"; the server's begin with "/" */
 static int has_end(const char *s, const char *end) { int n = (int)strlen(s), m = (int)strlen(end); return n > m && str_find(s + n - m, end) == 0; }
 static int one_of(const char *name, const char *const *ends) { for (; *ends; ends++) if (has_end(name, *ends)) return 1; return 0; }
-static void stick_item(item *i, const os_entry *e)
+static void stick_item(item *i, const char *folder, const os_entry *e)      /* folder: "" or "usb:a/b" */
 {
   static const char *const IMAGES[] = { ".jpg", ".jpeg", ".png", 0 }, *const FILMS[] = { ".mp4", ".m4v", ".mov", 0 }, *const VIDEOS[] = { ".mkv", ".avi", ".webm", ".mpg", ".mpeg", ".wmv", ".3gp", ".ts", 0 },
     *const TEXTS[] = { ".txt", ".md", ".markdown", ".csv", ".log", ".json", ".xml", ".ini", 0 }, *const DOCS[] = { ".pdf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".odp", ".epub", 0 };
   memset(i, 0, sizeof *i);
-  fmt(i->path, sizeof i->path, "usb:%s", e->name); str_copy(i->name, sizeof i->name, e->name);
+  fmt(i->path, sizeof i->path, "%s%s%s", folder[0] ? folder : "usb:", folder[0] ? "/" : "", e->name); str_copy(i->name, sizeof i->name, e->name);
   i->size = e->bytes; i->time = e->time;
-  i->id = 2166136261u; for (const char *c = e->name; *c; c++) i->id = (i->id ^ (u8)*c) * 16777619u;
+  i->id = 2166136261u; for (const char *c = i->path + 4; *c; c++) i->id = (i->id ^ (u8)*c) * 16777619u;
   i->id |= 1;
   fmt(i->etag, sizeof i->etag, "%u-%u", e->time, e->bytes);
+  if (e->folder) { i->kind = K_FOLDER; return; }
   if (audio_kind(e->name, "")) { i->kind = K_SONG; i->playable = 1; }
   else if (one_of(e->name, IMAGES)) { i->kind = K_IMAGE; i->preview = 1; }
   else if (one_of(e->name, FILMS)) { i->kind = K_VIDEO; i->playable = 1; }
@@ -149,10 +153,10 @@ static void stick_fill(void *arg)                      /* a thread of its own: a
   if (p->fill == FILL_STICK) {
     os_entry *e = os_alloc(MOST * sizeof *e);
     ok = e && os_stick();
-    if (ok) n = os_stick_list(e, MOST);
+    if (ok) n = os_stick_list(p->about.path[0] ? p->about.path + 4 : "", e, MOST);
     if (n > MOST) n = MOST;
     if (n > 0) items = os_alloc((size_t)n * sizeof *items);
-    if (items) for (int i = 0; i < n; i++) stick_item(&items[i], &e[i]); else n = 0;
+    if (items) for (int i = 0; i < n; i++) stick_item(&items[i], p->about.path, &e[i]); else n = 0;
     os_free(e);
   } else {
     os_file *f = os_stick_open(p->about.path + 4);
@@ -209,7 +213,7 @@ static item *item_at(int r, int k) { page *p = top_page(); return p && !(p->busy
 static void top_folder(item *i) { memset(i, 0, sizeof *i); str_copy(i->path, sizeof i->path, "/"); i->kind = K_FOLDER; i->can_write = 1; }
 
 /* ---- what lies over everything: questions, choices, the QR code ---- */
-enum { D_NONE, D_PICK, D_DELETE, D_LINK, D_SAVE, D_SAY, D_LOGOUT, D_FORGOT, D_DELAY };
+enum { D_NONE, D_PICK, D_DELETE, D_LINK, D_SAVE, D_SAY, D_LOGOUT, D_FORGOT, D_DELAY, D_PASSENGER, D_DATE };
 static struct { int kind, what, say, title; u32 since; char link[400]; } dialog;      /* what: a P_ of the choice. say: a text's id */
 static void open_dialog(int kind, int what) { memset(&dialog, 0, sizeof dialog); dialog.kind = kind; dialog.what = what; dialog.since = now; finger.r = 0; }
 
@@ -243,6 +247,27 @@ static int pick_now(int k)
   return -1;
 }
 static void set_done(void) { settings_save(); settings_tell(); }
+static char saving[160];                               /* what is being saved */
+static int saved_part(const cloud_result *r) { return r->whole ? (int)((float)r->done / (float)r->whole * 100) : 0; }
+static int is_saving(void) { return did.busy && did.what == DO_SAVE; }
+static int here(void);
+static u32 today(void);
+static void day_of(u32 days, int *y, int *m, int *d);
+enum { ANY_DATE = 13, AS_BEFORE };
+static void photos_from(int y, int m)                  /* m: 1 to 12, or 0 for the whole year. A new page in place of this one */
+{
+  static item about;
+  page *p = top_page();
+  if (!p || p->fill != FILL_PHOTOS) return;
+  about = p->about;
+  if (m == ANY_DATE) about.time = about.end = about.id = 0;
+  if (m <= 12) {
+    int last = !m || m == 12;
+    about.time = (u32)(day_number(y, m ? m : 1, 1) * 86400LL - here()); about.end = (u32)(day_number(last ? y + 1 : y, last ? 1 : m + 1, 1) * 86400LL - here());
+    about.id = (u32)(y * 16 + m);
+  }
+  close_page(); open_page(FILL_PHOTOS, &about);
+}
 static int busy_with_one(void) { if (did.busy) note(T(S_WAIT), 0); return did.busy; }
 static int picked(int k, int i)
 {
@@ -306,7 +331,7 @@ static void type(int key)
 }
 
 /* ---- the viewer of pictures ---- */
-static struct { int row, at, slides; float dx, zoom, zoom_to, x, y; u32 since, tap; float tx, ty; int doc, pages; art_piece part, next; u32 still; } vw;      /* at: the picture in that row of the page on top. dx: how far it is beside its place. x, y: the zoomed one's middle, in pictures */
+static struct { int row, at, slides; float dx, zoom, zoom_to, x, y; u32 since, tap; float tx, ty; int doc, pages, want; art_piece part, next; u32 still; } vw;      /* at: the picture in that row of the page on top. dx: how far it is beside its place. x, y: the zoomed one's middle, in pictures */
 static item paper;                                     /* the PDF that is read: then vw.doc is its number (pdf.h), and vw.at the page. part: what is drawn anew of a zoomed page, next: what will be, once it has been still for a moment */
 static int next_picture(int dir, int around)           /* the next one in the row, or -1 */
 {
@@ -331,7 +356,7 @@ static void open_paper(const item *i)
   if (viewer_open && vw.doc && paper.id == i->id && str_eq(paper.path, i->path)) return;      /* it is open, under its details */
   item it = *i;                                        /* i may be paper */
   open_viewer(0, 0);
-  paper = it; vw.doc = pdf_open(&paper);
+  paper = it; vw.want = (int)place_of(&paper); vw.doc = pdf_open(&paper);
 }
 
 /* ---- what a press does ---- */
@@ -342,12 +367,18 @@ static int film_problem(const item *i)                 /* why it cannot be playe
   if (i->playable == 2 && !cloud_transcoder()) return S_FILM_SERVER;
   return 0;
 }
-static int start_film(const item *i)
+static item rider_film;                                /* the one that the passenger is asked about */
+static int start_film(const item *i, int passenger)
 {
   if (locked) return UI_NOTHING;
-  int why = driving ? S_FILM_PARK : film_problem(i);
+  ui_passenger = 0;
+  int why = driving && !passenger ? S_FILM_PARK : film_problem(i);
   if (why) { note(T(why), 1); return UI_NOTHING; }
-  ui_queue[0] = *i; ui_count = 1; ui_at = 0; ui_from = 0; player_open = 1; touched = now;
+  ui_queue[0] = *i; ui_count = 1; ui_at = 0; ui_from = place_of(i); player_open = 1; touched = now;
+  ui_passenger = driving && passenger;
+  if (ui_passenger) os_log("[view] a passenger watches: for this film only");
+  if (ui_from) note(T(S_GOES_ON), 0);
+  last_keep(ui_queue, 1, 0);
   return UI_START;
 }
 static int start_songs(const row *r, int index)        /* those of the list; index -1: any of them first */
@@ -363,7 +394,19 @@ static int start_songs(const row *r, int index)        /* those of the list; ind
     ui_queue[ui_count++] = r->items[k];
   }
   if (index < 0) { u32 any; os_random((u8 *)&any, sizeof any); ui_at = (int)(any % (u32)ui_count); }
-  ui_from = 0; player_open = 1; touched = now;
+  ui_from = place_of(&ui_queue[ui_at]); player_open = 1; touched = now; ui_passenger = 0;
+  if (ui_from) note(T(S_GOES_ON), 0);
+  last_keep(ui_queue, ui_count, ui_at);
+  return UI_START;
+}
+static int go_on_with(void)                            /* what played last, from where it was */
+{
+  item i;
+  if (locked || !last_there(&i)) return UI_NOTHING;
+  if (i.kind == K_VIDEO) { i.who = on_stick(&i) ? 0 : cloud_who(); return start_film(&i, 0); }
+  int n = last_queue(ui_queue, QUEUE_MOST, &ui_at, &ui_from);
+  if (!n) return UI_NOTHING;
+  ui_count = n; player_open = 1; touched = now; ui_passenger = 0;
   return UI_START;
 }
 static void open_details(const item *i) { subject = *i; details_open = 1; set_y = set_v = 0; page_since = now; }
@@ -372,10 +415,10 @@ static int open_item(int r, int k)
   static item i;
   if (!item_at(r, k)) return UI_NOTHING;
   i = *item_at(r, k);                                  /* a copy: the page may be thrown away */
-  if (i.kind == K_FOLDER) { if (depth == DEEP) note(T(S_TOO_DEEP), 1); else open_page(FILL_FOLDER, &i); }
+  if (i.kind == K_FOLDER) { if (depth == DEEP) note(T(S_TOO_DEEP), 1); else open_page(on_stick(&i) ? FILL_STICK : FILL_FOLDER, &i); }
   else if (choosing) return UI_NOTHING;
   else if (i.kind == K_SONG && i.playable) return start_songs(&top_page()->r[r], k);
-  else if (i.kind == K_VIDEO && !driving && !film_problem(&i)) return start_film(&i);
+  else if (i.kind == K_VIDEO && !driving && !film_problem(&i)) return start_film(&i, 0);
   else if (i.kind == K_IMAGE) open_viewer(r, k);
   else if (pdf_is(&i)) open_paper(&i);
   else if (i.kind == K_TEXT) open_page(on_stick(&i) ? FILL_STICK_TEXT : FILL_TEXT, &i);
@@ -424,6 +467,7 @@ static void choose_done(const char *path)              /* 0: as it was */
 static void open_entry(int what, const char *text) { entry_open = what; str_copy(entry, sizeof entry, text); field = F_ENTRY; shift = what == 2; signs = 0; page_since = now; }      /* 1: rename, 2: a new folder */
 static void someone_else(void)                         /* the pages and pictures were another user's */
 {
+  ui_passenger = 0;
   users_open = settings_open = player_open = 0; dialog.kind = D_NONE; note_text[0] = 0; close_pages(); art_forget(); memset(&me, 0, sizeof me);
   spot_count = 0;                                      /* and what is still on the screen cannot be pressed any more */
 }
@@ -445,7 +489,7 @@ static void lock_now(void)
 {
   if (locked || pin_there() == PIN_NONE) return;
   os_log("[pin] locked");
-  locked = 1; lock_due = 0;
+  locked = 1; lock_due = 0; ui_passenger = 0;
   if (pin_state != PIN_WORKING) pin_seen();
   pad_begin(PAD_UNLOCK);
   dialog.kind = D_NONE; viewer_open = details_open = entry_open = 0; note_text[0] = 0;
@@ -499,7 +543,7 @@ static const char *const PRESSED[H_NOTHING + 1] = { [H_FULL] = "full screen", [H
   [H_LOGOUT] = "sign out", [H_LOGOUT_SURE] = "sign out, sure", [H_TOGGLE] = "play or pause", [H_LATER] = "+30 s", [H_EARLIER] = "-10 s", [H_NEXT] = "next", [H_PREV] = "previous", [H_OPEN_PLAYER] = "open the player", [H_STOP] = "stop",
   [H_SHUFFLE] = "shuffle", [H_REPEAT] = "repeat", [H_SEARCH] = "search", [H_FIND] = "search for it", [H_USERS] = "users", [H_USER] = "another user", [H_ADD_USER] = "add user", [H_CANCEL_ADD] = "cancel adding",
   [H_SHUFFLE_ALL] = "shuffle all", [H_UPDATE_OK] = "update: later", [H_UPDATE_SKIP] = "update: skip this version", [H_SORT] = "sort", [H_GRID] = "list or grid", [H_NEW_FOLDER] = "new folder", [H_CHOOSE] = "choose this folder",
-  [H_EVERYWHERE] = "choose everywhere", [H_OPEN] = "open", [H_PLAY_FILM] = "play a film", [H_FAVE] = "favourite", [H_SHARE] = "share", [H_SAVE] = "save", [H_SAVE_STOP] = "stop saving", [H_RENAME] = "rename", [H_DELETE] = "delete",
+  [H_EVERYWHERE] = "choose everywhere", [H_OPEN] = "open", [H_PLAY_FILM] = "play a film", [H_PASSENGER] = "a passenger watches?", [H_PASSENGER_SURE] = "a passenger watches", [H_CONTINUE] = "continue", [H_SAVE_SHOW] = "how far saving is", [H_PHOTO_SORT] = "sort photos", [H_PHOTO_DATE] = "photos by date", [H_DATE] = "a date", [H_YEAR] = "another year", [H_FAVE] = "favourite", [H_SHARE] = "share", [H_SAVE] = "save", [H_SAVE_STOP] = "stop saving", [H_RENAME] = "rename", [H_DELETE] = "delete",
   [H_DELETE_SURE] = "delete, sure", [H_ENTER] = "enter", [H_PICK] = "a choice", [H_PICKED] = "chosen", [H_CLOSE] = "close", [H_DISMISS] = "dismiss", [H_ZOOM_IN] = "larger", [H_ZOOM_OUT] = "smaller", [H_SLIDES] = "slideshow",
   [H_VIEW_DETAILS] = "details of the picture", [H_FILM_DETAILS] = "details of the film", [H_PAPER_AGAIN] = "open the document again",
   [H_DELAY_OPEN] = "sound delay", [H_DELAY] = "sound delay, other", [H_QUALITY] = "quality", [H_STICK] = "the USB stick", [H_LOCK] = "lock", [H_PAD_CANCEL] = "no PIN", [H_PIN_SET] = "set a PIN", [H_PIN_CHANGE] = "change the PIN",
@@ -555,7 +599,7 @@ static int act(const spot *s)
   case H_PICKED: dialog.kind = D_NONE; return picked(s->a, s->b);
   case H_CLOSE: dialog.kind = D_NONE; break;
   case H_LOGOUT: open_dialog(D_LOGOUT, 0); break;
-  case H_LOGOUT_SURE: someone_else(); cloud_logout(); return UI_STOP;
+  case H_LOGOUT_SURE: places_forget(); someone_else(); cloud_logout(); return UI_STOP;
   case H_TOGGLE: touched = now; return UI_TOGGLE;
   case H_LATER: case H_EARLIER: {
     int t = (int)pl.at + (s->id == H_LATER ? 30000 : -10000);
@@ -586,11 +630,19 @@ static int act(const spot *s)
   case H_CHOOSE: if (p && choosing) choose_done(p->about.path[0] && !str_eq(p->about.path, "/") ? p->about.path : ""); break;
   case H_EVERYWHERE: if (choosing) choose_done(""); break;
   /* what can be done with one thing */
-  case H_OPEN: details_open = 0; if (pdf_is(&subject)) open_paper(&subject); if (subject.kind == K_FOLDER) open_page(FILL_FOLDER, &subject); if (subject.kind == K_TEXT) open_page(on_stick(&subject) ? FILL_STICK_TEXT : FILL_TEXT, &subject); break;
-  case H_PLAY_FILM: return start_film(&subject);
+  case H_OPEN: details_open = 0; if (pdf_is(&subject)) open_paper(&subject); if (subject.kind == K_FOLDER) open_page(on_stick(&subject) ? FILL_STICK : FILL_FOLDER, &subject); if (subject.kind == K_TEXT) open_page(on_stick(&subject) ? FILL_STICK_TEXT : FILL_TEXT, &subject); break;
+  case H_PLAY_FILM: return start_film(&subject, 0);
+  case H_PASSENGER: rider_film = subject; open_dialog(D_PASSENGER, 0); dialog.title = S_PASSENGER_ASK; break;
+  case H_PASSENGER_SURE: dialog.kind = D_NONE; details_open = 0; return start_film(&rider_film, 1);
+  case H_CONTINUE: return go_on_with();
   case H_FAVE: if (!busy_with_one()) cloud_fave(&subject, !subject.fav); break;
   case H_SHARE: if (!busy_with_one()) { cloud_link(&subject); open_dialog(D_LINK, 0); } break;
-  case H_SAVE: if (!os_stick()) note(T(S_NO_STICK), 1); else if (!busy_with_one()) { cloud_save(&subject); open_dialog(D_SAVE, 0); } break;
+  case H_SAVE: if (!os_stick()) note(T(S_NO_STICK), 1); else if (!busy_with_one()) { str_copy(saving, sizeof saving, subject.name); cloud_save(&subject); open_dialog(D_SAVE, 0); } break;
+  case H_SAVE_SHOW: open_dialog(D_SAVE, 0); break;
+  case H_PHOTO_SORT: g_set.photo_sort = !g_set.photo_sort; set_done(); photos_from(0, AS_BEFORE); break;
+  case H_PHOTO_DATE: { page *p = top_page(); int y, m, d; day_of(today(), &y, &m, &d); open_dialog(D_DATE, p && p->about.id ? (int)p->about.id / 16 : y); break; }
+  case H_YEAR: dialog.what += s->a; break;
+  case H_DATE: { int y = dialog.what; dialog.kind = D_NONE; photos_from(y, s->a); break; }
   case H_SAVE_STOP: cloud_do_cancel(); dialog.what = 1; break;
   case H_RENAME: if (!busy_with_one()) open_entry(1, subject.name); break;
   case H_DELETE: open_dialog(D_DELETE, 0); break;
@@ -625,9 +677,9 @@ static int act(const spot *s)
   case H_PIN_CHANGE: pad_begin(PAD_OLD_CHANGE); break;
   case H_PIN_OFF: pad_begin(PAD_OLD_OFF); break;
   case H_FORGOT: open_dialog(D_FORGOT, 0); break;
-  case H_FORGOT_SURE:                                  /* the only way round it: everything that the lock kept is gone */
+  case H_FORGOT_SURE:                               /* the only way round it: everything that the lock kept is gone */
     if (pin_state == PIN_WORKING) break;
-    someone_else(); cloud_forget_all(); pin_off(); pin_seen(); pad_begin(PAD_UNLOCK);
+    places_forget(); someone_else(); cloud_forget_all(); pin_off(); pin_seen(); pad_begin(PAD_UNLOCK);
     locked = 0; address[0] = user[0] = 0; typing_login = other_server = 0;
     return UI_STOP;
   default: break;
@@ -683,7 +735,7 @@ static void it_did(void)
   if (did.what == DO_DELETE) { note(T(S_DELETED), 0); again = 1; }
   if (did.what == DO_RENAME) again = 1;
   if (did.what == DO_FOLDER) again = 1;
-  if (did.what == DO_SAVE) note(T(S_SAVED), 0);
+  if (did.what == DO_SAVE) { note(did.text[0] ? did.text : T(S_SAVED), did.text[0] != 0); for (int d = 0; d < depth; d++) if (stack[d]->fill == FILL_STICK) refresh(d); }
   if (did.what == DO_STATUS) cloud_account();
   if (again) { if (did.what != DO_FOLDER) details_open = viewer_open = 0; for (int d = 0; d < depth; d++) refresh(d); }
 }
@@ -1126,9 +1178,25 @@ static float home_tiles(float y)
     d_text(NORMAL, x + 16, t + h - (tile ? 16 : 22), T(NAME[i]), w - 28, INK, 1);
   }
   y += 2 * h + gap + 14;
-  float w1 = pw - 2 * EDGE, q = hot(H_STICK, 0, 0, px + EDGE, y, w1, 64);      /* what was saved: it is there without internet, too */
+  float w1 = pw - 2 * EDGE, q;
+  static item before_;
+  if (!pl.active && last_there(&before_) && !(driving && before_.kind == K_VIDEO)) {      /* it goes on after the car was off */
+    q = hot(H_CONTINUE, 0, 0, px + EDGE, y, w1, 64);
+    d_box(px + EDGE + 2 * q, y + 2 * q, w1 - 4 * q, 64 - 4 * q, 18, q > 0 ? LIFT : CARD, 1);
+    d_icon(I_PLAY, px + EDGE + 34, y + 32, 28, BLUE, 1);
+    float k = d_text(NORMAL, px + EDGE + 66, y + 41, T(S_CONTINUE), 200, INK, 1);
+    d_text(SMALL, px + EDGE + 84 + k, y + 40, before_.name, w1 - k - 110, DIM, 1);
+    y += 64 + 14;
+  }
+  q = hot(H_STICK, 0, 0, px + EDGE, y, w1, 64);      /* what was saved: it is there without internet, too */
   d_box(px + EDGE + 2 * q, y + 2 * q, w1 - 4 * q, 64 - 4 * q, 18, q > 0 ? LIFT : CARD, 1);
   d_icon(I_SAVE, px + EDGE + 34, y + 32, 30, DIM, 1); d_text(NORMAL, px + EDGE + 66, y + 41, T(S_STICK), w1 - 120, INK, 1); d_icon(I_ON, px + EDGE + w1 - 26, y + 32, 28, FAINT, 1);
+  if (is_saving() && dialog.kind != D_SAVE) {          /* hidden: here one gets back to it */
+    static char part_[60];
+    fmt(part_, sizeof part_, "%d %%", saved_part(&did));
+    float w2 = 150, x2 = px + EDGE + w1 - w2, k = hot(H_SAVE_SHOW, 0, 0, x2, y, w2, 64);
+    d_box(x2 + 2 * k, y + 2 * k, w2 - 4 * k, 64 - 4 * k, 18, LIFT, 1); centred(NORMAL, x2 + w2 / 2, y + 41, part_, w2 - 20, BLUE, 1);
+  }
   return y + 64 + 22;
 }
 static float folder_bar(const page *p, float y)        /* where one is, and how it is shown */
@@ -1217,6 +1285,20 @@ static float grid_photos(page *p, int k, float y)      /* a wall of them, month 
   }
   return y + (n ? side + gap : 0);
 }
+static float photo_bar(const page *p, float y)         /* from when they are, and in which order */
+{
+  static char t[60];
+  float h = 64, right = px + pw - 10;
+  int id = (int)p->about.id;
+  if (!id) str_copy(t, sizeof t, T(S_ANY_DATE)); else if (id % 16) fmt(t, sizeof t, "%s %d", T(S_JANUARY + id % 16 - 1), id / 16); else fmt(t, sizeof t, "%d", id / 16);
+  float w = d_width(NORMAL, t) + 66, q = hot(H_PHOTO_DATE, 0, 0, px + EDGE, y, w, h);
+  d_box(px + EDGE + q, y + 4 + q, w - 2 * q, h - 8 - 2 * q, 16, q > 0 ? LIFT : CARD, 1);
+  d_icon(I_CALENDAR, px + EDGE + 28, y + h / 2, 28, BLUE, 1); d_text(NORMAL, px + EDGE + 50, y + h / 2 + 9, t, w, INK, 1);
+  const char *s = T(g_set.photo_sort ? S_OLDEST : S_SORT_NEWEST);
+  w = d_width(SMALL, s) + 58; q = hot(H_PHOTO_SORT, 0, 0, right - w, y, w, h);
+  d_icon(I_SORT, right - w + 20, y + h / 2, 26, q > 0 ? BLUE : INK, 1); d_text(SMALL, right - w + 40, y + h / 2 + 7, s, w, q > 0 ? BLUE : INK, 1);
+  return y + h + 8;
+}
 static void more_of(page *p, const row *r, float *y, float bottom)      /* there is more on the server: it is fetched before one gets there */
 {
   if (r->count >= r->total || p->error[0]) return;
@@ -1227,7 +1309,7 @@ static const char *empty_text(const page *p, char *t, int cap)
 {
   switch (p->fill) {
   case FILL_SEARCH: if (!p->about.name[0]) return ""; fmt(t, cap, T(S_NOT_FOUND), p->about.name); return t;
-  case FILL_PHOTOS: return T(S_NO_PHOTOS);
+  case FILL_PHOTOS: return T(p->about.id ? S_NO_PHOTOS_THEN : S_NO_PHOTOS);
   case FILL_MUSIC: return T(S_NO_MUSIC);
   case FILL_EVENTS: return T(S_NO_EVENTS);
   case FILL_NOTICES: return T(S_NO_NOTICES);
@@ -1253,6 +1335,7 @@ static void show_page(page *p, float top, float bottom)
   float y = top - (float)(int)p->y + (float)(int)((1 - in) * 24) + 6, start = y;
   if (p->fill == FILL_HOME) y = home_tiles(update_note(y));
   if (p->fill == FILL_FOLDER) y = folder_bar(p, y);
+  if (p->fill == FILL_PHOTOS) y = photo_bar(p, y);
   if (p->fill == FILL_MUSIC && usable && p->rows && p->r[0].count) {
     float w = button_width(T(S_SHUFFLE_ALL), I_SHUFFLE);
     button_icon(H_SHUFFLE_ALL, 0, px + EDGE, y + 6, w, 64, I_SHUFFLE, T(S_SHUFFLE_ALL), B_STRONG);
@@ -1531,11 +1614,12 @@ static void show_details(float top, float bottom)
     y += h + 12;
   }
   if (film && !why && !driving) { button_icon(H_PLAY_FILM, 0, x, y + 6, button_width(T(S_PLAY), I_PLAY) + 40, 64, I_PLAY, T(S_PLAY), B_STRONG); y += 86; }
+  if (film && !why && driving) { button_icon(H_PASSENGER, 0, x, y + 6, button_width(T(S_PASSENGER), I_USER) + 20, 64, I_USER, T(S_PASSENGER), 0); y += 86; }
   if (k == K_FOLDER || ((k == K_TEXT || pdf_is(i)) && !driving)) y = action(H_OPEN, y, k == K_FOLDER ? I_FOLDER : I_TEXT, T(S_OPEN), BLUE);
   if (!here_) {
     y = action(H_FAVE, y, i->fav ? I_STAR_ON : I_STAR, T(i->fav ? S_UNFAVE : S_FAVE), GOLD);
     if (i->can_share && !driving) y = action(H_SHARE, y, I_QR, T(S_SHARE), BLUE);
-    if (k != K_FOLDER) y = action(H_SAVE, y, I_SAVE, T(S_SAVE), BLUE);
+    if (!str_eq(i->path, "/")) y = action(H_SAVE, y, I_SAVE, T(S_SAVE), BLUE);
     if (i->can_rename && !driving && !tile) y = action(H_RENAME, y, I_RENAME, T(S_RENAME), BLUE);
     if (i->can_delete && !driving) y = action(H_DELETE, y, I_DELETE, T(S_DELETE), RED);
   }
@@ -1849,6 +1933,7 @@ static void show_viewer(void)
     const char *why;
     int state = pdf_state(&vw.pages, &why);
     if (vw.at >= vw.pages) vw.at = 0;
+    if (vw.pages > 0 && vw.want) { if (vw.want < vw.pages) { show_picture(vw.want, 0); note(T(S_GOES_ON), 0); } vw.want = 0; }
     if (state != PDF_OPEN) {                           /* it is being opened, or it cannot be */
       float cx = px + pw / 2, cy = py + ph / 2;
       if (state == PDF_FAILED) {
@@ -2082,17 +2167,39 @@ static void show_dialog(void)
     ask(T(S_DELETE_ASK), t, H_DELETE_SURE, T(S_DELETE), B_RED);
   } else if (dialog.kind == D_LOGOUT) { fmt(t, sizeof t, T(S_SIGN_OUT_TEXT), g_set.name); ask(T(S_SIGN_OUT_ASK), t, H_LOGOUT_SURE, T(S_SIGN_OUT), B_STRONG); }
   else if (dialog.kind == D_FORGOT) ask(T(S_PIN_FORGOT), T(S_FORGOT_TEXT), H_FORGOT_SURE, T(S_SIGN_OUT_ALL), B_RED);
+  else if (dialog.kind == D_PASSENGER) ask(T(dialog.title), T(S_PASSENGER_TEXT), H_PASSENGER_SURE, T(S_PASSENGER), B_STRONG);
   else if (dialog.kind == D_SAY) ask(T(dialog.title), T(dialog.say), 0, "", 0);
+  else if (dialog.kind == D_DATE) {
+    float w = pw - 80, x = px + 40, rh = 58, h = 20 + 64 + 3 * rh + 14 + 64 + 20, y = py + (ph - h) / 2, cw = (w - 40) / 4;
+    int yy, mm, dd;
+    const page *p = top_page();
+    int id = p ? (int)p->about.id : 0;
+    day_of(today(), &yy, &mm, &dd);
+    if (p && p->rows && p->r[0].count && p->r[0].items[0].time) { int y2, m2, d2; day_of(local(p->r[0].items[0].time) / 86400, &y2, &m2, &d2); if (y2 > yy) yy = y2; }      /* the car's clock may be wrong */
+    hot(H_CLOSE, 0, 0, px, py, pw, ph); hot(H_NOTHING, 0, 0, x, y, w, h);
+    d_box(x, y, w, h, 24, CARD, 1);
+    if (dialog.what > 1971) { float q = hot(H_YEAR, -1, 0, cx - 170, y + 20, 100, 64); d_icon(I_BACK, cx - 120, y + 52, 40, q > 0 ? BLUE : INK, 1); }
+    if (dialog.what < yy) { float q = hot(H_YEAR, 1, 0, cx + 70, y + 20, 100, 64); d_icon(I_ON, cx + 120, y + 52, 40, q > 0 ? BLUE : INK, 1); }
+    fmt(t, sizeof t, "%d", dialog.what); centred(BIG, cx, y + 66, t, 200, INK, 1);
+    for (int i = 0; i < 12; i++) {
+      float l = x + 20 + (float)(i % 4) * cw, r = y + 84 + (float)(i / 4) * rh, q = hot(H_DATE, i + 1, 0, l, r, cw, rh);
+      if (q > 0) d_box(l + 3, r + 3, cw - 6, rh - 6, 14, LIFT, q);
+      centred(SMALL, l + cw / 2, r + rh / 2 + 7, T(S_JANUARY + i), cw - 8, id == dialog.what * 16 + i + 1 ? BLUE : INK, 1);
+    }
+    float b = button_width(T(S_ANY_DATE), -1), c = button_width(T(S_WHOLE_YEAR), -1);
+    button(H_DATE, ANY_DATE, x + 24, y + h - 84, b, 64, T(S_ANY_DATE), 0); button(H_DATE, 0, x + w - 24 - c, y + h - 84, c, 64, T(S_WHOLE_YEAR), 0);
+  }
   else if (dialog.kind == D_SAVE) {
     float w = pw - 80, x = px + 40, h = 262, y = py + (ph - h) / 2, k = did.whole ? (float)did.done / (float)did.whole : 0;
     if (k > 1) k = 1;
     hot(H_NOTHING, 0, 0, x, y, w, h);
     d_box(x, y, w, h, 24, CARD, 1);
-    d_text(NORMAL, x + 28, y + 54, T(S_SAVING), w - 56, INK, 1); d_text(SMALL, x + 28, y + 88, subject.name, w - 56, DIM, 1);
+    d_text(NORMAL, x + 28, y + 54, T(S_SAVING), w - 56, INK, 1); d_text(SMALL, x + 28, y + 88, saving, w - 56, DIM, 1);
     d_box(x + 28, y + 116, w - 56, 10, 5, LIFT, 1); if (did.whole) d_box(x + 28, y + 116, (w - 56) * (k > 0.02f ? k : 0.02f), 10, 5, BLUE, 1);
-    if (did.whole) { fmt(t, sizeof t, "%d %%", (int)(k * 100)); d_text(SMALL, x + 28, y + 166, t, 100, DIM, 1); }
+    if (did.whole) { fmt(t, sizeof t, "%d %%", (int)(k * 100)); d_text(SMALL, x + 28, y + 162, t, 100, DIM, 1); }
+    if (did.files) { fmt(t, sizeof t, T(S_FILES_SAVED), did.files); right_text(SMALL, x + w - 28, y + 162, t, 300, DIM, 1); }
     float b = button_width(T(S_CANCEL), -1);
-    if (dialog.what) dots(x + w - 28 - b / 2, y + h - 56, 1); else button(H_SAVE_STOP, 0, x + w - 28 - b, y + h - 88, b, 64, T(S_CANCEL), 0);
+    if (dialog.what) dots(x + w - 28 - b / 2, y + h - 56, 1); else { float c = button_width(T(S_HIDE), -1); button(H_SAVE_STOP, 0, x + w - 28 - b, y + h - 88, b, 64, T(S_CANCEL), 0); button(H_CLOSE, 0, x + w - 28 - b - 14 - c, y + h - 88, c, 64, T(S_HIDE), 0); }
     moving = 1;
   } else if (dialog.kind == D_LINK) {
     float w = tile ? pw - 40 : 620, h = tile ? ph - 24 : 760, x = cx - w / 2, y = py + (ph - h) / 2, room = tile ? h - 32 : 520;
@@ -2128,9 +2235,9 @@ static int drawn_login = -1;
 static const char *page_title(const page *p)
 {
   static const short TITLE[9] = { S_FILES, S_FILES, S_PHOTOS, S_MUSIC, S_SEARCH, S_FAVES, S_CALENDAR, S_NOTICES, S_FILES };
-  if (p->fill == FILL_STICK) return T(S_STICK);
+  if (p->fill == FILL_STICK) return p->about.path[0] ? p->about.name : T(S_STICK);
   if (choosing && (!p->about.name[0] || depth == choose_base + 1)) return T(choosing == 1 ? S_MUSIC_FOLDER : S_PHOTO_FOLDER);
-  if (p->fill == FILL_HOME) return "Senscloud";
+  if (p->fill == FILL_HOME) return tile && banner >= 60 ? "" : "Senscloud";      /* it stands above already */
   if ((p->fill == FILL_FOLDER || p->fill == FILL_TEXT || p->fill == FILL_STICK_TEXT) && p->about.path[0] && !str_eq(p->about.path, "/")) return p->about.name[0] ? p->about.name : folder_name(p->about.path);
   return T(p->fill < 9 ? TITLE[p->fill] : S_FILES);
 }
@@ -2153,6 +2260,15 @@ static void show_pages(void)
   }
   show_note(bottom);
 }
+static void show_banner(void)                          /* what the unit leaves free above the small place: whose it is */
+{
+  if (!tile || banner < 60) return;
+  float side = banner - 44 < 96 ? banner - 44 : 96, cy = py - banner / 2 + 6;
+  clip_to(px, py - banner, pw, banner);
+  d_box(px, py - banner, pw, banner, 0, BACK, 1);
+  d_box(px + EDGE, cy - side / 2, side, side, side * 0.24f, CARD, 1); d_icon(I_CLOUD, px + EDGE + side / 2, cy, side * 0.62f, BLUE, 1);
+  d_text(BIG, px + EDGE + side + 22, cy + 14, "Senscloud", pw - side - 2 * EDGE - 30, INK, 1);
+}
 int ui_frame(u32 ticks, rect *film)
 {
   memset(film, 0, sizeof *film);
@@ -2163,6 +2279,7 @@ int ui_frame(u32 ticks, rect *film)
   moving = 0; art_news = 0;                            /* before anything is read: a change from now on sets it again */
   for (int i = 0; i < (int)(sizeof trash / sizeof *trash); i++) if (trash[i] && !trash[i]->busy) { page_free(trash[i]); trash[i] = 0; }
   if (pw <= 0 || ph <= 0) { spot_count = band_count = 0; os_unlock(LOCK_UI); return 0; }
+  show_banner();
   auto_lock();
   pin_answer();
   if (!locked && pressed.id == H_CARD && finger.on && !finger.drag && !dialog.kind) { if (now - finger.t0 > HOLD && now - finger.t0 < 5000) hold_card(); else moving = 1; }
@@ -2172,7 +2289,7 @@ int ui_frame(u32 ticks, rect *film)
   update_drawn = update_ready;
   look_what_came();
   if (!viewer_open || !vw.doc) pdf_close();            /* however it was left */
-  if (did.busy) moving = 1;
+  if (did.busy && !(is_saving() && dialog.kind != D_SAVE)) moving = 1;      /* saving a folder takes long: hidden, only its number is drawn */
   take_renewed();
   if (locked || pad.open) show_pad();                  /* and nothing else: neither pages nor names, pictures or notes */
   else if (player_open) { if (pl.film || pl.now.kind == K_VIDEO) show_film(film); else show_player(); show_note(py + ph - 110); }
@@ -2194,9 +2311,10 @@ int ui_moving(void)
   static cloud_result r;
   if (moving || art_news || login_state != drawn_login || update_ready != update_drawn || (pin_state != PIN_IDLE && pin_state != PIN_WORKING)) return 1;
   cloud_did(&r);
-  return r.count != did_seen || r.busy != did.busy;
+  return r.count != did_seen || r.busy != did.busy || (r.busy && r.what == DO_SAVE && saved_part(&r) != saved_part(&did));
 }
 
+void ui_banner(int h) { os_lock(LOCK_UI); banner = h > 0 ? (float)h : 0; moving = 1; os_unlock(LOCK_UI); }
 void ui_place(int x, int y, int w, int h, int small) { os_lock(LOCK_UI); px = (float)x; py = (float)y; pw = (float)w; ph = (float)h; tile = small; touched = now; moving = 1; os_unlock(LOCK_UI); }
 void ui_moving_car(int on)
 {
@@ -2204,8 +2322,11 @@ void ui_moving_car(int on)
   os_lock(LOCK_UI);
   driving = on != 0; moving = 1; vw.slides = 0; touched = now;
   if (driving) {
-    if (dialog.kind == D_DELETE || dialog.kind == D_LINK || dialog.kind == D_FORGOT) dialog.kind = D_NONE;
-    if (player_open && !locked && (pl.film || pl.now.kind == K_VIDEO || (ui_count == 1 && ui_queue[0].kind == K_VIDEO))) { player_open = 0; open_dialog(D_SAY, 0); dialog.title = S_FILM_STOPPED; dialog.say = S_FILM_PARK; }
+    if (dialog.kind == D_DELETE || dialog.kind == D_LINK || dialog.kind == D_FORGOT || dialog.kind == D_DATE) dialog.kind = D_NONE;
+    if (!ui_passenger && player_open && !locked && (pl.film || pl.now.kind == K_VIDEO || (ui_count == 1 && ui_queue[0].kind == K_VIDEO))) {
+      rider_film = ui_queue[0]; player_open = 0;
+      open_dialog(D_PASSENGER, 0); dialog.title = S_FILM_STOPPED;
+    }
     if (finger.drag == 4) { memset(&finger, 0, sizeof finger); pressed.id = H_NONE; }
     if (pin_state != PIN_WORKING) { pin_wipe(pad.digits, PIN_DIGITS); pin_wipe(pad.first, PIN_DIGITS); pad.n = 0; if (pad.mode == PAD_AGAIN) pad.mode = PAD_NEW; }
   }
@@ -2215,6 +2336,7 @@ void ui_moving_car(int on)
 void ui_shown(int shown)
 {
   os_lock(LOCK_UI);
+  if (!shown) { ui_passenger = 0; places_save(1); }
   if (!shown && !hidden) { hidden = 1; hidden_at = os_ticks(); memset(&finger, 0, sizeof finger); pressed.id = H_NONE; }
   auto_lock();                                         /* with the time it was away, before it is seen again */
   if (shown) hidden = 0;
@@ -2230,10 +2352,25 @@ int ui_locked(void)
   return r;
 }
 
+static void keep_places(const ui_player *p)            /* pl is what it was a moment ago */
+{
+  static int doc_at = -1;
+  int other = pl.now.id != p->now.id || !str_eq(pl.now.path, p->now.path), over = pl.active && (!p->active || other || p->show == SHOW_PAUSE);
+  static u32 kept;
+  if (pl.active && pl.length && (over || now - kept > 5000)) {
+    kept = now;
+    if (pl.now.kind == K_VIDEO || pl.length >= LONG_SONG) place_keep(&pl.now, pl.at, pl.length);
+    last_at(&pl.now, pl.at);
+  }
+  if (viewer_open && vw.doc && vw.pages > 0) { if (vw.at != doc_at) { doc_at = vw.at; place_keep(&paper, (u32)vw.at, (u32)vw.pages); } } else doc_at = -1;
+  places_save(over && !other);
+  if (pl.now.kind == K_VIDEO && pl.show != SHOW_NOTHING && p->show == SHOW_NOTHING) ui_passenger = 0;      /* the film is over; a song that makes room for it is not meant */
+}
 void ui_playing(const ui_player *p)
 {
   os_lock(LOCK_UI);
   int was = pl.show;
+  keep_places(p);
   if (p->show != pl.show || p->text != pl.text || p->next != pl.next || p->at / 500 != pl.at / 500 || p->length != pl.length || p->now.id != pl.now.id || !str_eq(p->title, pl.title)) moving = 1;
   if (p->show != pl.show && p->show == SHOW_PAUSE) touched = now;
   pl = *p;
@@ -2244,6 +2381,7 @@ void ui_playing(const ui_player *p)
 void ui_start(void)
 {
   str_copy(address, sizeof address, g_set.address); str_copy(user, sizeof user, g_set.login);
+  places_load();
   pin_start();
   locked = pin_there() != PIN_NONE;                    /* always at the start */
   pad_begin(PAD_UNLOCK);

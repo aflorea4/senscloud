@@ -8,6 +8,7 @@ extern "C" {
 /* ---- the window's thread ---- */
 void ui_start(void);                                   /* after settings_load */
 void ui_place(int x, int y, int w, int h, int tile);   /* where the app may draw; tile: the small place, with a button for the full screen */
+void ui_banner(int h);                                 /* so much above that place is under a banner of the unit, which takes the touches: only the name is drawn there. 0: none */
 void ui_shown(int shown);                              /* 0: the app has left the screen, 1: it is back. For the PIN lock that comes by itself */
 int ui_locked(void);                                   /* 1: the PIN is asked for: no title, artist or cover may be shown anywhere, and a film has to stop. Any thread; takes LOCK_UI */
 void ui_moving_car(int moving);                        /* 1: the car restricts the driver. Told all the time. Then: no keyboard, pictures, films, texts, slideshow, deleting; music and lists stay */
@@ -19,6 +20,7 @@ int ui_touch(int kind, int x, int y, u32 ticks);
 extern item ui_queue[QUEUE_MOST];
 extern int ui_count, ui_at;
 extern u32 ui_from;
+extern volatile int ui_passenger;                      /* 1: a passenger watches, and the film may go on while the car moves. Asked for anew for each film, never kept */
 extern int ui_video;                                   /* the shell's: 1 when the unit has the decoder for films (IHU 3.2) */
 int ui_moving(void);                                   /* 1: something has changed or is on its way, draw again */
 

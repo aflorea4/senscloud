@@ -120,7 +120,7 @@ def build():
     glue, look, lib = OUT + "/glue%d.c" % os.getpid(), OUT + "/look%d.c" % os.getpid(), OUT + "/libpreview%d.dylib" % os.getpid()
     open(glue, "w").write(GLUE.replace("@NAMES@", ", ".join('{ "%s", %s }' % (n, n) for n in names)))
     open(look, "w").write(LOOK_UP)
-    core = [HERE + "/core/" + f for f in ("util.c", "json.c", "xml.c", "ics.c", "http.c", "cloud.c", "draw.c", "art.c", "photo.c", "qr.c", "pin.c", "text.c", "update.c", "audio.c", "mp3.c", "flac.c", "pdf.c")]
+    core = [HERE + "/core/" + f for f in ("util.c", "json.c", "xml.c", "ics.c", "http.c", "cloud.c", "draw.c", "art.c", "photo.c", "qr.c", "pin.c", "text.c", "update.c", "audio.c", "mp3.c", "flac.c", "pdf.c", "places.c")]
     mu, lib_mu = mupdf.host()
     try:
         subprocess.check_call(["cc", "-std=gnu11", "-O2", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-missing-field-initializers", '-DAPP_VERSION="%s"' % conf["VersionName"], '-DAPP_ID="%s"' % conf["PackageID"], '-DUPDATE_LIST=""', "-dynamiclib", "-Wl,-undefined,dynamic_lookup", "-o", lib, "-I", HERE + "/third_party/bearssl/inc",
@@ -267,7 +267,7 @@ class Hidden(App):
 
     def place(self, rect):
         self.rect = rect; x, y, w, h, top = rect
-        self.lib.ui_place(x, top, w, y + h - top, int(rect is TILE)); self.wait(.05)
+        self.lib.ui_banner(top - y); self.lib.ui_place(x, top, w, y + h - top, int(rect is TILE)); self.wait(.05)
 
     def render(self):
         g = self.context.functions(); x, y, w, h, _ = self.rect
@@ -504,7 +504,7 @@ def window():
 
     def place(rect):
         for k, v in zip(("safeX", "safeY", "safeWidth", "safeHeight", "freeY"), rect): root.setProperty(k, v)
-        a.lib.ui_place(rect[0], rect[4], rect[2], rect[1] + rect[3] - rect[4], int(rect is TILE)); view.update()
+        a.lib.ui_banner(rect[4] - rect[1]); a.lib.ui_place(rect[0], rect[4], rect[2], rect[1] + rect[3] - rect[4], int(rect is TILE)); view.update()
 
     def finger(kind, x, y):
         if a.lib.pv_touch(kind, int(x), int(y)) == 2: place(FULL)

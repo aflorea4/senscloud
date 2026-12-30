@@ -20,7 +20,7 @@ static const struct { const char *name; char *to; int cap; } texts[] = { { "pin"
   { "user", g_set.user, sizeof g_set.user }, { "login", g_set.login, sizeof g_set.login }, { "name", g_set.name, sizeof g_set.name }, { "music", g_set.music, sizeof g_set.music }, { "photos", g_set.photos, sizeof g_set.photos },
   { "skip_update", g_set.skip_update, sizeof g_set.skip_update }, { "driving", drive_text, sizeof drive_text } };
 static const struct { const char *name; int *to, from, most; } numbers[] = { { "pin_tries", &g_set.pin_tries, 0, 1000000 }, { "pin_auto", &g_set.pin_auto, 0, 4 }, { "check_certificate", &g_set.check, 0, 1 },
-  { "language", &g_set.lang, 0, LANG_COUNT - 1 }, { "sort", &g_set.sort, 0, SORTS - 1 }, { "grid", &g_set.grid, 0, 1 }, { "hidden", &g_set.hidden, 0, 1 }, { "previews", &g_set.thumbs, 0, 1 }, { "slideshow", &g_set.slide_secs, 1, 60 },
+  { "language", &g_set.lang, 0, LANG_COUNT - 1 }, { "sort", &g_set.sort, 0, SORTS - 1 }, { "photo_sort", &g_set.photo_sort, 0, 1 }, { "grid", &g_set.grid, 0, 1 }, { "hidden", &g_set.hidden, 0, 1 }, { "previews", &g_set.thumbs, 0, 1 }, { "slideshow", &g_set.slide_secs, 1, 60 },
   { "shuffle", &g_set.shuffle, 0, 1 }, { "repeat", &g_set.repeat, 0, REPEATS - 1 }, { "calendar_days", &g_set.cal_days, 1, 31 }, { "drive_status", &g_set.drive_status, 0, 1 }, { "display", &g_set.display, 0, 1 },
   { "update_check", &g_set.update_check, 0, 1 }, { "delay", &g_set.delay, -300, 500 }, { "reverse_pause", &g_set.reverse_pause, 0, REVERSES - 1 }, { "quality", &g_set.quality, 0, QUALITIES - 1 } };
 static const char THE_END[] = "end=1";
@@ -117,6 +117,7 @@ typedef struct {                                       /* somebody who asks: the
   int status;                                          /* of the last answer, -1 none */
   char why[200], said[200];                            /* why: for the user. said: the server's own words */
   char head[3000];                                     /* who we are, and what the question needs besides */
+  int saver;                                           /* 1: the save thread's, which has buffers of its own. 0: the worker's */
 } net;
 
 static int login_head(char *out, int cap, const char *name, const char *secret)
@@ -553,10 +554,11 @@ typedef struct { char href[1300], text[1300], type[100], rights[20]; item now; x
 /* the files in a multistatus, as they come. 0: n->why */
 static int read_files(net *n, const char *user, int (*got)(void *, item *), void *ctx)
 {
-  static reader *r;                                    /* the worker's */
+  static reader *readers[2];                           /* the worker's, and the save thread's */
+  reader *r = readers[n->saver];
   int e, len = 0, folder = 0, ok = 1, inside = 0, leaf = 0, lost = 0;
   u64 length = 0, size = 0;
-  if (!r && !(r = os_alloc(sizeof *r))) { str_copy(n->why, sizeof n->why, T(S_C_MEMORY)); return 0; }
+  if (!r && !(r = readers[n->saver] = os_alloc(sizeof *r))) { str_copy(n->why, sizeof n->why, T(S_C_MEMORY)); return 0; }
   item *i = &r->now;
   xml_start(&r->x, from_http, n);
   while (ok && (e = xml_next(&r->x)) > XML_END) {
@@ -628,16 +630,17 @@ static int take_file(void *ctx, item *i)
   if (t->find && str_find(i->name, t->find) < 0) return 1;
   return bag_put(t->b, i);
 }
-static int list_folder(net *n, const char *path, take *t)
+static int list_with(net *n, const char *path, int (*got)(void *, item *), void *ctx)
 {
-  static char at[1500];                                /* the worker's */
+  static char ats[2][1500];                            /* as the readers */
+  char *at = ats[n->saver];
   char user[80];
   own_user(n, user, sizeof user);
   n->why[0] = 0;
-  if (!dav_path(at, sizeof at, user, path)) { str_copy(n->why, sizeof n->why, T(S_C_GONE)); return 0; }
-  t->skip = path;
-  return ask(n, "PROPFIND", at, "Depth: 1\r\n" IS_XML, "<?xml version=\"1.0\"?><d:propfind" SPACES "><d:prop>" PROPS "</d:prop></d:propfind>") ? is_multi(n) && read_files(n, user, take_file, t) : (http_close(n->h), 0);
+  if (!dav_path(at, sizeof ats[0], user, path)) { str_copy(n->why, sizeof n->why, T(S_C_GONE)); return 0; }
+  return ask(n, "PROPFIND", at, "Depth: 1\r\n" IS_XML, "<?xml version=\"1.0\"?><d:propfind" SPACES "><d:prop>" PROPS "</d:prop></d:propfind>") ? is_multi(n) && read_files(n, user, got, ctx) : (http_close(n->h), 0);
 }
+static int list_folder(net *n, const char *path, take *t) { t->skip = path; return list_with(n, path, take_file, t); }
 static int list_faves(net *n, take *t)
 {
   char at[300], user[80];
@@ -645,6 +648,16 @@ static int list_faves(net *n, take *t)
   if (!dav_path(at, sizeof at, user, "/")) return 0;
   return ask(n, "REPORT", at, IS_XML, "<?xml version=\"1.0\"?><oc:filter-files" SPACES "><d:prop>" PROPS "</d:prop><oc:filter-rules><oc:favorite>1</oc:favorite></oc:filter-rules></oc:filter-files>") ? is_multi(n) && read_files(n, user, take_file, t) : (http_close(n->h), 0);
 }
+static int put_time(char *q, int cap, int k, const char *how, u32 t)      /* <d:gte> or <d:lt>, and the time as ISO 8601 */
+{
+  int y, m, d;
+  char v[40];
+  day_date((int)(t / 86400), &y, &m, &d);
+  fmt(v, sizeof v, "%04d-%02d-%02dT%02d:%02d:%02d+00:00", y, m, d, t / 3600 % 24, t / 60 % 60, t % 60);
+  k = put(q, cap, k, "<d:"); k = put(q, cap, k, how); k = put(q, cap, k, "><d:prop><d:getlastmodified/></d:prop><d:literal>"); k = put(q, cap, k, v); k = put(q, cap, k, "</d:literal></d:"); k = put(q, cap, k, how);
+  return put(q, cap, k, ">");
+}
+static u32 since_, until_;                             /* for the next search, the worker's: files changed from the one on and before the other. 0, 0: any time */
 /* like: a property and what it has to be like, 0 for any file. order: a property, newest: the greatest first */
 static int search(net *n, const char *below, const char *prop, const char *like, const char *before, const char *after, const char *by, int newest, int from, int most, take *t)
 {
@@ -657,10 +670,14 @@ static int search(net *n, const char *below, const char *prop, const char *like,
   k = put_text(q, cap, k, user);                       /* as it is: the server does not decode a path without a host */
   k = put_text(q, cap, k, below[0] && below[1] ? below : "");
   k = put(q, cap, k, "</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where>");
+  u32 since = since_, until = until_;
+  since_ = until_ = 0;
+  if (until) k = put(q, cap, k, "<d:and>");
   if (prop) { k = put(q, cap, k, "<d:like><d:prop><"); k = put(q, cap, k, prop); k = put(q, cap, k, "/></d:prop><d:literal>"); k = put(q, cap, k, before); k = put_text(q, cap, k, like); k = put(q, cap, k, after); k = put(q, cap, k, "</d:literal></d:like>"); }
   else k = put(q, cap, k, "<d:not><d:is-collection/></d:not>");
+  if (until) { k = put_time(q, cap, k, "gte", since); k = put_time(q, cap, k, "lt", until); k = put(q, cap, k, "</d:and>"); }
   k = put(q, cap, k, "</d:where><d:orderby><d:order><d:prop><"); k = put(q, cap, k, by); k = put(q, cap, k, newest ? "/></d:prop><d:descending/></d:order>" : "/></d:prop><d:ascending/></d:order>");
-  k = put(q, cap, k, newest ? "<d:order><d:prop><d:displayname/></d:prop><d:ascending/></d:order></d:orderby>" : "<d:order><d:prop><oc:size/></d:prop><d:ascending/></d:order></d:orderby>");      /* what is equal must not change places between two parts */
+  k = put(q, cap, k, !str_eq(by, "d:displayname") ? "<d:order><d:prop><d:displayname/></d:prop><d:ascending/></d:order></d:orderby>" : "<d:order><d:prop><oc:size/></d:prop><d:ascending/></d:order></d:orderby>");      /* what is equal must not change places between two parts */
   if (k < 0 || k > cap - 200) { str_copy(n->why, sizeof n->why, T(S_C_BAD_NAME)); return 0; }
   fmt(q + k, cap - k, "<d:limit><d:nresults>%d</d:nresults><s:firstresult xmlns:s=\"https://github.com/icewind1991/SearchDAV/ns\">%d</s:firstresult></d:limit></d:basicsearch></d:searchrequest>", most, from);
   t->got = 0;
@@ -824,7 +841,8 @@ static int fill_found(net *n, page *p)                 /* photos, and names */
   for (int turns = 0; ok && more && !added && turns < 5; turns++) {      /* a part may be hidden files only */
     bag b = { .keep = FEW, .how = SORT_NEWEST };
     take t = { .b = &b, .types = photos ? K_IMAGE : 0, .find = !photos && wild ? p->about.name : 0 };
-    ok = search(n, photos ? g_set.photos : "", photos ? "d:getcontenttype" : "d:displayname", photos ? "image/" : p->about.name, photos ? "" : "%", "%", "d:getlastmodified", 1, r->got, FEW, &t);
+    if (photos) { since_ = p->about.time; until_ = p->about.end; }
+    ok = search(n, photos ? g_set.photos : "", photos ? "d:getcontenttype" : "d:displayname", photos ? "image/" : p->about.name, photos ? "" : "%", "%", "d:getlastmodified", !photos || !g_set.photo_sort, r->got, FEW, &t);
     if (ok) {
       r->got += t.got; more = t.got >= FEW;
       ok = photos ? 1 : bag_sort(&b);                  /* photos come in their order; what is found: folders first */
@@ -1439,49 +1457,124 @@ static void act_work(net *n, int what)
   act_done(ok, ok ? link : n->why[0] ? n->why : T(S_C_BAD_ANSWER));
 }
 
-static void save_thread(void *unused)                  /* a film takes minutes: the worker is not kept from the rest */
+/* a film takes minutes: saving has a thread of its own, and the worker is not kept from the rest. One at a time: did.busy */
+static u32 saved_kb;                                   /* of the files before this one */
+static void tell_saved(u32 got) { os_lock(LOCK_JOBS); did.done = saved_kb + (got >> 10); if (did.whole < did.done) did.whole = did.done; os_unlock(LOCK_JOBS); }
+static int save_over(net *n) { return save_stop || n->gen != login_gen; }
+/* to: its name on the stick, with folders. 1: it is there. 0: this one cannot be saved, -1: nor can any other, now; *why */
+static int save_file(net *n, const item *i, const char *to, const char **why)
 {
-  static char at[1500];                                /* one at a time: did.busy */
+  static char at[1500], said[200];
   static u8 part[32768];
   char head[160];
-  const item *i = &act.i;
-  net *n = os_alloc(sizeof *n);
-  os_file *f = 0;
-  const char *why = 0;
-  u32 got = 0, whole_kb = i->size_high << 22 | i->size >> 10, tries = 0, from, all;
-  int done = 0;
-  (void)unused;
-  if (n && (n->h = http_new(&save_stop))) {
-    n->gen = act.gen;
-    if (i->size_high) why = T(S_C_TOO_BIG);
-    else if (i->kind == K_FOLDER || !cloud_file_path(at, sizeof at, i)) why = T(S_C_GONE);
-    else if (!os_stick() || !(f = os_stick_create(i->name, whole_kb + 1))) why = T(S_C_NO_STICK);
-    while (!why && !done) {                            /* a connection on the road breaks: it goes on where it was, if the file is still the same */
-      int r = 0, len = 0;
-      u32 began = got;
-      if (got) len = fmt(head, sizeof head, "Range: bytes=%u-\r\nIf-Range: \"%s\"\r\n", got, i->etag);
-      head[len] = 0;
-      if (ask(n, "GET", at, head, 0) && (!got || (n->status == 206 && http_range(n->h, &from, &all) && from == got))) {
-        while (!save_stop && n->gen == login_gen && (r = http_read(n->h, part, sizeof part, 20000)) > 0) {
-          if ((u32)r > 0xFFFFFFFFu - got) { why = T(S_C_TOO_BIG); break; }
-          if (!os_stick_write(f, part, (u32)r)) { why = T(S_C_STICK_FAILED); break; }
-          got += (u32)r;
-          os_lock(LOCK_JOBS); did.done = got >> 10; if (did.whole < did.done) did.whole = did.done; os_unlock(LOCK_JOBS);
-        }
-        if (!r && !why && !save_stop && n->gen == login_gen) done = 1;
-      } else if (n->status >= 200 && n->status != 502 && n->status != 503 && n->status != 504) why = n->status < 300 ? T(S_N_LOST) : n->why;      /* it is another file now, or refused */
-      if (save_stop || n->gen != login_gen) { why = T(S_C_STOPPED); done = 0; }
-      if (why || done) break;
-      http_close(n->h);
-      tries = got > began ? 1 : tries + 1;
-      if (tries > 5) why = T(S_N_LOST);
-      for (u32 k = 0; k < tries * 10 && !why && !save_stop; k++) os_sleep(100);
-    }
+  u32 got = 0, kb = i->size >> 10, tries = 0, from, all;
+  int done = 0, one = 0;                               /* one: it is only about this file */
+  *why = 0;
+  if (i->size_high) { *why = T(S_C_TOO_BIG); return 0; }
+  if (!cloud_file_path(at, sizeof at, i)) { *why = T(S_C_GONE); return n->gen == login_gen ? 0 : -1; }
+  os_file *f = os_stick_create(to, kb + 1);
+  if (!f) { u32 room = os_stick_room(); *why = T(S_C_NO_STICK); return room > 256 && room - 256 > kb + 1 ? 0 : -1; }      /* there is room: then it is its name */
+  while (!*why && !done) {                             /* a connection on the road breaks: it goes on where it was, if the file is still the same */
+    int r = 0, len = 0;
+    u32 began = got;
+    if (got) len = fmt(head, sizeof head, "Range: bytes=%u-\r\nIf-Range: \"%s\"\r\n", got, i->etag);
+    head[len] = 0;
+    if (ask(n, "GET", at, head, 0) && (!got || (n->status == 206 && http_range(n->h, &from, &all) && from == got))) {
+      while (!save_over(n) && (r = http_read(n->h, part, sizeof part, 20000)) > 0) {
+        if ((u32)r > 0xFFFFFFFFu - got) { *why = T(S_C_TOO_BIG); one = 1; break; }
+        if (!os_stick_write(f, part, (u32)r)) { *why = T(S_C_STICK_FAILED); break; }
+        got += (u32)r;
+        tell_saved(got);
+      }
+      if (!r && !*why && !save_over(n)) done = 1;
+    } else if (n->status >= 200 && n->status != 401 && n->status != 502 && n->status != 503 && n->status != 504) { str_copy(said, sizeof said, n->why); *why = n->status < 300 ? T(S_N_LOST) : said; one = 1; }      /* it is another file now, or refused */
+    else if (n->status == 401) { str_copy(said, sizeof said, n->why); *why = said; }
+    if (save_over(n)) { *why = T(S_C_STOPPED); done = one = 0; }
+    if (*why || done) break;
     http_close(n->h);
-    if (f) { int closed = os_stick_close(f, done); if (done && !closed) { done = 0; why = T(S_C_STICK_FAILED); } }
+    tries = got > began ? 1 : tries + 1;
+    if (tries > 5) *why = T(S_N_LOST);
+    for (u32 k = 0; k < tries * 10 && !*why && !save_stop; k++) os_sleep(100);
+  }
+  if (!done) http_close(n->h);
+  if (!os_stick_close(f, done) && done) { done = 0; *why = T(S_C_STICK_FAILED); }
+  return done ? 1 : one ? 0 : -1;
+}
+typedef struct { item *a; int n, cap; const char *skip; } heap;
+#define HEAP_MOST 5000                                 /* things in one folder, and folders that wait: 5 MB */
+static int take_all(void *ctx, item *i)
+{
+  heap *h = ctx;
+  if (h->skip && str_eq(i->path, h->skip)) return 1;
+  if (h->n == h->cap) {
+    int cap = h->cap ? h->cap * 2 : 32;
+    item *a = h->n < HEAP_MOST ? os_alloc((size_t)cap * sizeof *a) : 0;
+    if (!a) return 0;
+    if (h->n) memcpy(a, h->a, (size_t)h->n * sizeof *a);
+    os_free(h->a);
+    h->a = a; h->cap = cap;
+  }
+  h->a[h->n++] = *i;
+  return 1;
+}
+static int save_folder(net *n, const item *top, int *left, const char **why)      /* 1: all of it, but for *left files */
+{
+  static char said[200], folder[400];
+  heap wait = { 0 };
+  int base = 0, ok = 1;
+  os_entry e;
+  for (int k = 0; top->path[k]; k++) if (top->path[k] == '/' && top->path[k + 1]) base = k + 1;      /* its own name is the folder's on the stick */
+  if (!top->path[0] || !top->path[1]) { *why = T(S_C_GONE); return 0; }
+  if (!os_stick() || (!os_stick_there(top->path + base, &e) && os_stick_room() <= did.whole)) { *why = T(S_C_NO_STICK); return 0; }
+  ok = take_all(&wait, (item *)top);
+  while (ok && wait.n) {
+    heap in = { .skip = folder };
+    str_copy(folder, sizeof folder, wait.a[--wait.n].path);
+    int listed = 0;
+    for (u32 tries = 0; !listed && tries < 5 && !save_over(n); tries++) {
+      if (tries) for (u32 k = 0; k < tries * 10 && !save_stop; k++) os_sleep(100);
+      in.n = 0;
+      listed = list_with(n, folder, take_all, &in);
+      if (!listed && n->status >= 200) break;
+    }
+    if (!listed) { str_copy(said, sizeof said, save_over(n) ? T(S_C_STOPPED) : n->why); *why = said; ok = 0; }
+    for (int k = 0; ok && k < in.n; k++) {
+      item *i = &in.a[k];
+      int r = 1;
+      if (save_over(n)) { *why = T(S_C_STOPPED); ok = 0; break; }
+      if (i->kind == K_FOLDER) { if (!take_all(&wait, i)) { *why = T(S_C_MEMORY); ok = 0; } continue; }
+      /* saved before, as when it was stopped on the way: of the same size, and not changed since. A day more, as the car's clock and FAT know no time zones */
+      if (!(os_stick_there(i->path + base, &e) && !e.folder && !i->size_high && e.bytes == i->size && (e.time > 0xFFFFFFFFu - 86400u || e.time + 86400u >= i->time))) r = save_file(n, i, i->path + base, why);
+      if (r > 0) { saved_kb += i->size >> 10; os_lock(LOCK_JOBS); did.files++; os_unlock(LOCK_JOBS); }
+      if (!r) { ++*left; *why = 0; }
+      if (r < 0) ok = 0;
+      tell_saved(0);
+    }
+    os_free(in.a);
+  }
+  if (!ok && !*why) *why = T(S_C_MEMORY);
+  os_free(wait.a);
+  return ok;
+}
+static void save_thread(void *unused)
+{
+  const char *why = 0;
+  net *n = os_alloc(sizeof *n);
+  int done = 0, left = 0, files = 1;
+  char t[200] = "";
+  (void)unused;
+  saved_kb = 0;
+  if (n && (n->h = http_new(&save_stop))) {
+    n->gen = act.gen; n->saver = 1;
+    if (!os_stick()) why = T(S_C_NO_STICK);
+    else if (act.i.kind == K_FOLDER) { done = save_folder(n, &act.i, &left, &why); files = did.files; }
+    else done = save_file(n, &act.i, act.i.name, &why) > 0;
+    http_close(n->h);
   } else why = T(S_C_MEMORY);
-  os_log("[cloud] saved to the stick: %s, %u kB", done ? "yes" : "no", got >> 10);
-  act_done(done, done ? "" : why);
+  if (done && left) fmt(t, sizeof t, T(S_C_LEFT_OUT), left);
+  os_log("[cloud] saved to the stick: %s, %d files, %d left out", done ? "yes" : "no", done || act.i.kind == K_FOLDER ? files : 0, left);
+  if (done) { os_lock(LOCK_JOBS); did.done = did.whole; os_unlock(LOCK_JOBS); }      /* the sizes were rounded to kB, and some may be left out */
+  act_done(done, done ? t : why);
   if (n) http_free(n->h);
   os_free(n);
 }
@@ -1575,7 +1668,7 @@ static void act_begin(int what, const item *i, const char *name, int flag)
     if (name) str_copy(act.name, sizeof act.name, name);
     if (name && strlen(name) >= sizeof act.name) act.name[0] = 0;      /* too long: refused, not cut */
     act.flag = flag; act.gen = login_gen;
-    did.what = what; did.busy = 1; did.ok = 0; did.done = 0; did.text[0] = 0;
+    did.what = what; did.busy = 1; did.ok = 0; did.done = 0; did.files = 0; did.text[0] = 0;
     did.whole = what == DO_SAVE ? i->size_high << 22 | i->size >> 10 : 0;
   }
   os_unlock(LOCK_JOBS);
