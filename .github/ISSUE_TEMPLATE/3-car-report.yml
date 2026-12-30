@@ -1,0 +1,57 @@
+name: Tried it in my car
+description: Tell what worked and what did not, also if all is well
+title: "[Car] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports from other cars help a lot, above all from an **IHU 3.0 or 3.1**, where nobody has tried it yet. Installing unofficial software can permanently damage the head unit: only do it if you can live with that, and test while parked.
+        **Everything here is public:** leave out your server's address, names, passwords and QR codes.
+  - type: input
+    id: car
+    attributes:
+      label: Car and year
+      placeholder: Volvo XC40, 2019
+    validations:
+      required: true
+  - type: dropdown
+    id: ihu
+    attributes:
+      label: IHU version
+      options: ["3.2", "3.1", "3.0", "I do not know"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Senscloud version
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      description: Tick only what you tried.
+      options:
+        - label: Installing with Homebrew
+        - label: Tile and full screen
+        - label: Signing in by QR code
+        - label: Signing in with a name and a password
+        - label: Photos and texts
+        - label: PDFs
+        - label: Music
+        - label: Videos (IHU 3.2)
+        - label: Sound goes to and fro between the app and the radio
+        - label: Play, pause, next and previous on the car's buttons
+        - label: Driver display
+        - label: Calendar and notifications
+        - label: PIN lock
+        - label: Saving to a USB stick
+        - label: Reversing camera comes as always
+        - label: Still signed in after the car was off
+  - type: textarea
+    id: trouble
+    attributes:
+      label: What did not work, or looked wrong?
+      description: For anything larger, please open a bug of its own.

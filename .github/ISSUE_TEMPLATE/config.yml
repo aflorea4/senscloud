@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: What to try in the car
+    url: https://github.com/aflorea4/senscloud/blob/main/docs/CAR-TEST.md
+    about: The list of things to test, in a sensible order, and how to get the logs.

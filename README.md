@@ -9,7 +9,7 @@ car's system.
 > [!CAUTION]
 > **Installing unofficial software can permanently damage your car's head unit.** This software is provided as is, with no warranty. You use it entirely at your own risk, and the authors accept no responsibility for any damage.
 >
-> **Tried in one car so far, a Volvo XC40 with an IHU 3.2.** All features worked there, but it was not tested in depth. On an IHU 3.0 or 3.1 it has run in no car, for the 3.0 only in an emulator ([Test](#build-and-test)).
+> **Tried in one car so far, a Volvo XC40 with an IHU 3.2**, and not in depth: [what worked there](#tried-in-a-car). On an IHU 3.0 or 3.1 it has run in no car, for the 3.0 only in an emulator ([Test](#build-and-test)). **[Testers are wanted](#testers-wanted).**
 >
 > Apps have full access to the head unit. Only install apps from people you trust.
 
@@ -158,9 +158,36 @@ the unit**. It gives access to your files until you revoke it. So:
 - If the car is gone: in Nextcloud on the web, open **Settings, Security, Devices & sessions** and revoke Senscloud there.
 - Consider a Nextcloud account of its own for the car, with only the folders shared that you want there.
 
+## Tried in a car
+
+Version 0.1.2, in a Volvo XC40 with an IHU 3.2. These worked:
+
+- Installing with Homebrew
+- Opening and closing, the tile on the home screen, and the full screen
+- Taking over the car's sound, and the volume
+- Signing in with an account and password, over HTTPS on a domain
+- Setting a PIN, entering it, and the lock that comes by itself after a time
+- Opening different files: pictures, Markdown texts (`.md`), PDFs with zooming in, and a video with sound
+- Finding one's way around the app in general
+
+**Known bug:** in the tile, the space at the top is not quite right.
+
+Not reported from a car yet: signing in by QR code, the car's play, next and previous buttons, the driver display, the reversing camera, phone calls, the calendar, saving to a USB stick, and long use.
+
+## Testers wanted
+
+One car is not enough. If you have a Sensus unit with Homebrew, please try the app and say how it went, also when all is well. An **IHU 3.0 or 3.1** would help most.
+[Open an issue](https://github.com/aflorea4/senscloud/issues/new/choose) and pick a form:
+
+- **Bug**: something does not work or looks wrong
+- **Enhancement or nice to have**: an idea, large or small
+- **Tried it in my car**: what worked in which car
+
+Issues are public: leave out your server's address, names, passwords and QR codes, also in photos.
+
 ## Try it in the car
 
-It was tried in one car, a Volvo XC40 with an IHU 3.2, but not in depth. [docs/CAR-TEST.md](docs/CAR-TEST.md) is a list of what to try, in a sensible order, and what the log should say each time.
+[docs/CAR-TEST.md](docs/CAR-TEST.md) is a list of what to try, in a sensible order, and what the log should say each time.
 
 **For the logs**, make a folder `Senscloud` on a USB stick and leave the stick in for ten seconds after using the app. They are then in its folder `Logs`, one
 file for each run. They tell what was pressed, each request with its answer and time, how playing goes, and memory and frames. No file name, folder, server, user, password, PIN

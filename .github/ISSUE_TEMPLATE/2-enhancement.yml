@@ -1,0 +1,41 @@
+name: Enhancement or nice to have
+description: An idea for something new, or something that could be better
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: When would you use it in the car?
+      description: What do you do today instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: weight
+    attributes:
+      label: How much does it matter to you?
+      options: ["Nice to have", "I would use it often", "I cannot use the app without it"]
+    validations:
+      required: true
+  - type: dropdown
+    id: driving
+    attributes:
+      label: Is it for while the car moves?
+      description: Keyboard, pictures, texts, PDFs and videos stay closed then. That will not change.
+      options: ["No, parked", "Yes, while driving", "Both"]
+  - type: input
+    id: car
+    attributes:
+      label: Car, year and IHU version, if it matters
+      placeholder: Volvo XC40, 2019, IHU 3.2
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Sketches, screenshots, another app that does it well. Everything here is public.

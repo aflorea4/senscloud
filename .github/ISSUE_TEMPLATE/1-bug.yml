@@ -1,0 +1,90 @@
+name: Bug
+description: Something does not work, looks wrong, or the unit misbehaves
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. **Everything here is public:** leave out your server's address, user name, passwords, PIN, QR codes and private file names, also in photos of the screen.
+  - type: input
+    id: version
+    attributes:
+      label: Senscloud version
+      description: As Homebrew shows it.
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: dropdown
+    id: ihu
+    attributes:
+      label: IHU version
+      options: ["3.2", "3.1", "3.0", "I do not know"]
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Car and year
+      placeholder: Volvo XC40, 2019
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part of the app?
+      options:
+        - Installing or updating
+        - Signing in
+        - Tile or full screen
+        - Files, photos or texts
+        - PDFs
+        - Music or sound
+        - Videos
+        - Calendar or notifications
+        - PIN lock
+        - USB stick
+        - Buttons or driver display
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options: ["Every time", "Sometimes", "Once so far"]
+  - type: dropdown
+    id: unit
+    attributes:
+      label: Did the head unit freeze or restart?
+      options: ["No", "It froze", "It restarted"]
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log and photos
+      description: |
+        For the log, make a folder `Senscloud` on a USB stick, leave it in while it happens and for ten seconds after. The log is then in `Senscloud/Logs`. Drag the newest file in here.
+        No file names, addresses or passwords are written to it. Have a look at it yourself before you post it.
+  - type: input
+    id: server
+    attributes:
+      label: Nextcloud version, if it matters
+      placeholder: "35"
