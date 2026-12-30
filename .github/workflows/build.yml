@@ -1,0 +1,43 @@
+# Every pull request and every push to main is built and tested, and the package is kept with the run for some days, to download and try.
+# Nothing is released or published here.
+name: build
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # said outright, it also fails when the first part of a pipe does
+concurrency:
+  group: build-${{ github.ref }} # a newer push takes over
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-26.04-arm # arm64 like a Mac with Apple silicon; 26.04 for an openssl that knows -not_before
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install what the build and the tests need
+        run: |
+          pip install -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - name: Build for the car
+        run: python build.py car
+      - name: Test
+        run: python tests/run.py
+      - name: Checksum
+        run: cd build/car && shasum -a 256 *.vbf | tee "$(ls *.vbf).sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: car
+          path: build/car
+          if-no-files-found: error
