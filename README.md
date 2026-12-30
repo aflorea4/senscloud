@@ -9,7 +9,7 @@ car's system.
 > [!CAUTION]
 > **Installing unofficial software can permanently damage your car's head unit.** This software is provided as is, with no warranty. You use it entirely at your own risk, and the authors accept no responsibility for any damage.
 >
-> **It has never run in a car.** All of it was tested in an emulator only ([Test](#build-and-test)).
+> **Tried in one car so far, a Volvo XC40 with an IHU 3.2.** All features worked there, but it was not tested in depth. On an IHU 3.0 or 3.1 it has run in no car, for the 3.0 only in an emulator ([Test](#build-and-test)).
 >
 > Apps have full access to the head unit. Only install apps from people you trust.
 
@@ -114,7 +114,7 @@ goes down when the connection cannot keep up. Up to 14 MB is fetched ahead, for 
 > [!CAUTION]
 > The unit's video decoder is shared with the car's own programs, and a unit has restarted before while an app used it (Android Auto+'s
 > notes). So the app leaves a marker while it opens the decoder. If the unit restarts there, the app leaves the decoder alone until you
-> press play again. **This app has never played a video in a car.**
+> press play again. **Videos have played in one car so far, an XC40 with an IHU 3.2, without long tests.**
 
 ## PIN lock
 
@@ -160,7 +160,7 @@ the unit**. It gives access to your files until you revoke it. So:
 
 ## Try it in the car
 
-Nobody has yet. [docs/CAR-TEST.md](docs/CAR-TEST.md) is a list of what to try, in a sensible order, and what the log should say each time.
+It was tried in one car, a Volvo XC40 with an IHU 3.2, but not in depth. [docs/CAR-TEST.md](docs/CAR-TEST.md) is a list of what to try, in a sensible order, and what the log should say each time.
 
 **For the logs**, make a folder `Senscloud` on a USB stick and leave the stick in for ten seconds after using the app. They are then in its folder `Logs`, one
 file for each run. They tell what was pressed, each request with its answer and time, how playing goes, and memory and frames. No file name, folder, server, user, password, PIN

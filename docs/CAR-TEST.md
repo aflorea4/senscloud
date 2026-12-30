@@ -1,6 +1,6 @@
-# The first try in a car
+# Trying it in a car
 
-Senscloud has only run in an emulator. This list says what to try in a car, in which order, and what the log should say.
+Senscloud was tried in one car, a Volvo XC40 with an IHU 3.2: all features worked, but it was not tested in depth. This list says what to try in a car, in which order, and what the log should say.
 Tick what works, and note the car, its year and its IHU (3.0, 3.1 or 3.2).
 
 **Before you begin.** Stay parked with the engine on or a charger connected, so that the unit does not switch off in between. Whatever happens may need a
