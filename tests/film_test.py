@@ -30,7 +30,8 @@ def check(what, ok, detail=""):
 def compile_one(f):
     o = p(os.path.basename(f)[:-2] + (".faad.o" if "faad2" in f else ".o"))
     # shifts of negative numbers are everywhere in FAAD2, and every compiler used here does what it expects
-    own = FAAD + ["-fno-sanitize=shift,signed-integer-overflow"] if "faad2" in f else ["-w"] if f.endswith(("mp3.c", "flac.c")) else ["-Wall", "-Wextra"]
+    # and it gives its errors as a char: that has a sign in the build for the car and on a Mac, but not on Linux for ARM
+    own = FAAD + ["-fsigned-char", "-fno-sanitize=shift,signed-integer-overflow"] if "faad2" in f else ["-Wall", "-Wextra", "-fsigned-char"] if f.endswith("aac.c") else ["-w"] if f.endswith(("mp3.c", "flac.c")) else ["-Wall", "-Wextra"]
     if not os.path.exists(o) or "faad2" not in f or os.path.getmtime(o) < os.path.getmtime(f): subprocess.check_call(["cc", *SAN, *own, "-c", "-o", o, f])
     return o
 

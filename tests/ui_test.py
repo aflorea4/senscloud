@@ -17,7 +17,7 @@ import mock_nextcloud as mock
 
 HERE = mock.HERE
 OUT = os.path.join(HERE, "build", "host-ui")
-CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "art", "photo", "qr", "update", "audio", "mp3", "flac")
+CORE = ("util", "json", "xml", "ics", "http", "cloud", "text", "draw", "photo", "qr", "update", "audio", "mp3", "flac")
 PRIVATE = ("anna", "Öberg", "Vinter", "127.0.0.1", "Honey", "IMG_", "Readme", "Documents", "Receipt", "receipt", "Uphill", "Moov", "Service", "made-up", "stick.mp3", "Basic ", "/s/", "730462", "159048", "111111", "000000")
 T = tempfile.mkdtemp(prefix="ui-test")
 
@@ -25,8 +25,8 @@ T = tempfile.mkdtemp(prefix="ui-test")
 def build():
     bearssl.build(OUT)
     flags = ["-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", "-Wno-missing-field-initializers", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", '-DAPP_VERSION="1.2.3"', "-DPART=300", "-I" + HERE + "/third_party/bearssl/inc", "-I" + HERE + "/core"]
-    subprocess.check_call(["cc", *flags, "-Dos_ticks=test_ticks", "-c", "-o", T + "/pin.o", HERE + "/core/pin.c"])
-    subprocess.check_call(["cc", *flags, "-Wl,-undefined,dynamic_lookup", "-o", T + "/ui", HERE + "/tests/ui_test.c", T + "/pin.o", HERE + "/tools/host_os.c", *(HERE + "/core/%s.c" % c for c in CORE), OUT + "/libbearssl.a"])
+    for c in ("pin", "art"): subprocess.check_call(["cc", *flags, "-Dos_ticks=test_ticks", "-c", "-o", T + "/%s.o" % c, HERE + "/core/%s.c" % c])      # by the test's clock, as the screens
+    subprocess.check_call(["cc", *flags, "-Wl,-undefined,dynamic_lookup", "-o", T + "/ui", HERE + "/tests/ui_test.c", T + "/pin.o", T + "/art.o", HERE + "/tools/host_os.c", *(HERE + "/core/%s.c" % c for c in CORE), OUT + "/libbearssl.a"])
 
 
 def leaks(log):
