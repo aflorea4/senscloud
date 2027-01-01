@@ -103,9 +103,16 @@ static void to_silence(const char *why)
 static void ready_yet(int stuck)
 {
   if (player_state != PLAYER_LOADING || halt || !(have_video || have_audio)) return;
-  u32 t = GetTickCount() - loading;
-  int pictures = video_enough() || video_state != VIDEO_FINE || !have_video, sound = have_audio ? sound_waiting() >= wanted_sound : stuck || no_audio;
+  u32 t = GetTickCount() - loading, a, b;
+  /* with 50 or 60 pictures a second there is room for little more than a second of them, so for less sound than is wanted; with very few, the sound has no room first */
+  int pictures = video_enough() || (stuck == 2 && video_ready()) || video_state != VIDEO_FINE || !have_video;
+  int sound = have_audio ? sound_waiting() >= wanted_sound || (stuck && sound_waiting() >= 300) : stuck || no_audio;
   if (!(pictures && sound) && !whole && !(stuck && t >= 8000)) return;
+  if (!whole && t < 8000 && have_video && cur_length && !item_on_stick(&cur) && !fetch_server_at(&a, &b)) {      /* and some of the file behind it, as it comes unevenly */
+    u32 wanted = (u32)((u64)fetch_size() * (wanted_sound > 300 ? 4000 : 1500) / cur_length);
+    if (wanted > 6u << 20) wanted = 6u << 20;
+    if (fetch_ahead() < wanted && !fetch_rest()) return;
+  }
   LOG("[player] begins after %u ms: %d pictures and %u ms of sound are ready, %u kB behind them", t, video_ready(), sound_waiting(), fetch_ahead() >> 10);
   if (!have_audio) to_silence("there is no sound in it"); else if (!silent) sound_play(1);
   if (!text_until) say(-1);
@@ -163,6 +170,8 @@ static void tell(int now)
   video_counts(&shown, &skipped);
   LOG("[player] at %u ms: %u pictures decoded in time, %u left out as too late, %d waiting, %u ms of sound waiting, %u kB fetched ahead, %u kB/s came", film_ms(), have_video ? shown : 0, have_video ? skipped : 0, video_ready(), sound_waiting(), fetch_ahead() >> 10,
       (in - tell_got) / (t - tell_at ? t - tell_at : 1));
+  LOG("[sound] the output ran dry %u times since the start", sound_dry());
+  if (have_video) video_tell();
   tell_at = t; tell_got = in;
 }
 
@@ -457,7 +466,7 @@ static int play(void)
   LOG("[player] %s", halt ? "stopped" : went == WENT_BROKEN ? "broken off" : went == WENT_BAD ? "it cannot be played" : "read to the end");
   while (!halt && went != WENT_BAD && (have_video || have_audio)) {      /* what is still on its way */
     ready_yet(1);
-    if (player_state == PLAYER_PLAYING && (silent ? (int)(stream_ms() - last_ms) > 200 : !sound_waiting())) { Sleep(cur.kind == K_VIDEO ? 300 : 60); break; }
+    if (player_state == PLAYER_PLAYING && (silent ? (int)(stream_ms() - last_ms) > 200 : !sound_waiting())) { Sleep(cur.kind == K_VIDEO ? 300 : SOUND_AHEAD); break; }
     Sleep(20);
   }
   if (halt) went = WENT_STOPPED;

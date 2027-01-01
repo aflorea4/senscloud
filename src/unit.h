@@ -53,12 +53,15 @@ extern volatile int video_state;
 /* the picture for this time: a plane of w x h bytes and one of w/2 x h/2 pairs; 0: none. Drawing thread only; it stays valid until the next call. */
 const u8 *video_take(u32 ms, const u8 **uv, int *w, int *h, int *fresh);
 void video_counts(u32 *shown, u32 *skipped);
+void video_tell(void);                                 /* a line in the log about the pace since the last one */
 
 /* ---- sound.c: samples in, and the clock everything goes by ---- */
 void sound_start(void);
 void sound_flush(u32 ms);                              /* a new stream, which begins at that time */
 int sound_put(const short *s, int frames, int channels, int rate, u32 ms);      /* 0: full, try again */
 void sound_play(int on);
+#define SOUND_AHEAD 120                                /* ms that are handed over to the unit before they are heard */
+u32 sound_dry(void);                                   /* how often the output had nothing left to play, since the start */
 u32 sound_waiting(void);                               /* ms */
 u32 sound_ms(void);                                    /* the time in the stream that is heard now */
 enum { SOUND_IDLE, SOUND_ASKING, SOUND_ON, SOUND_REFUSED, SOUND_TAKEN };

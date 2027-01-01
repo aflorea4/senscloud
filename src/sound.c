@@ -8,7 +8,7 @@ typedef struct { WORD tag, channels; DWORD rate, bytes_per_second; WORD block, b
 typedef struct wave_header { char *data; DWORD length, recorded, user, flags, loops; struct wave_header *next; DWORD reserved; } wave_header;
 #define DONE 1
 #define FRAMES 480
-#define BUFFERS 6                                      /* 60 ms in all */
+#define BUFFERS (SOUND_AHEAD / 10)                     /* of 10 ms at 48000 Hz. They bridge the moments in which this thread does not get its turn */
 static short samples[BUFFERS][FRAMES * 2];
 static wave_header header[BUFFERS];
 volatile int sound_state;
@@ -23,6 +23,8 @@ static u32 marks;
 static lock lk;
 static HANDLE wake;
 static volatile int wanted, ours;
+static volatile u32 dry_all;
+u32 sound_dry(void) { return dry_all; }
 
 static u32 span(u32 pairs) { return pairs / rate * 1000 + pairs % rate * 1000 / rate; }
 static u32 time_of(u32 at)                             /* with the lock */
@@ -160,8 +162,15 @@ static int play(void)
     /* this buffer has just been played to its end, so the next one begins to be heard now */
     if (written >= BUFFERS) {
       int next = (i + 1) % BUFFERS;
-      if (header[next].flags & DONE) dry++;
-      set_clock(starts[next], real[next]);
+      if (header[next].flags & DONE) { dry++; dry_all++; }
+      /* the clock may run on through all that was handed over and follows without a jump, so that the pictures do not stand when this thread is late */
+      u32 most = real[next];
+      for (int k = (next + 1) % BUFFERS, was = next; k != i; was = k, k = (k + 1) % BUFFERS) {
+        int step = (int)(starts[k] - starts[was] - real[was]);
+        if (!real[k] || step > 2 || step < -2) break;
+        most = starts[k] - starts[next] + real[k];
+      }
+      set_clock(starts[next], most);
       heard = next;
     }
     starts[i] = fill(samples[i], tries[k], &real[i], &from[i]);

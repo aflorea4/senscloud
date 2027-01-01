@@ -319,6 +319,7 @@ int fetch_get(u32 at, u8 *p, u32 n)
 }
 void fetch_from(u32 at) { os_lock(LOCK_FETCH); from = at; os_unlock(LOCK_FETCH); }
 u32 fetch_reach(void) { return ((u32)blocks - BEHIND - 2) * BLOCK; }
+int fetch_rest(void) { os_lock(LOCK_FETCH); int r = !cur.file || missing(&cur, from, (u32)blocks - BEHIND) == UNKNOWN; os_unlock(LOCK_FETCH); return r; }
 u32 fetch_ahead(void)
 {
   os_lock(LOCK_FETCH);

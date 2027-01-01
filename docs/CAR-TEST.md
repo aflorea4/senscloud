@@ -52,6 +52,11 @@ stands for what differs. A line with `ERROR` in it is always worth reporting. No
 Begin with a short, small one (1280x720, H.264). A unit has restarted before while an app used the decoder: leave a minute after each step.
 
 - [ ] It shows a picture. `[video] the decoder runs`, `[video] the first picture has come out`
+- [ ] It runs smoothly, in 1280x720 and in 1920x1080, with 30 and with 60 pictures a second. If it stutters, note the time and look in the log just there. Every ten seconds it says:
+  - `[player] at ... ms: ... pictures decoded in time, ... left out as too late` goes up, or `the latest was shown ... ms late` is over 40: the pictures are not ready in time. `taking a picture over` is how long the copy out of the decoder takes
+  - `the drawing stood still for ... ms` is over 60: the screen was held up
+  - `[sound] the output ran dry` goes up: the sound did not get its turn
+  - `[player] nothing left to play, waiting for more`: the internet was too slow. `kB/s came` is its speed
 - [ ] Sound and picture fit. If not, note the sound delay at which they do.
 - [ ] One of a phone held upright, and one of 1920x1080. `[player] at ... ms: ... pictures decoded in time, ... left out as too late`; note the numbers.
 - [ ] Pause, -10 s, +30 s, leaving the app and coming back.

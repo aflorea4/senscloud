@@ -20,6 +20,7 @@ int fetch_get(u32 at, u8 *p, u32 n);                   /* bytes, 0 at the end, -
 void fetch_from(u32 at);                               /* what lies before is not needed any more; it is fetched from here on */
 u32 fetch_reach(void);                                 /* how far behind fetch_from's place a byte may lie to be fetched before that moves on */
 u32 fetch_ahead(void);                                 /* bytes that lie ready from there on */
+int fetch_rest(void);                                  /* 1: all the rest of it lies ready, or as much as there is room for */
 u32 fetch_size(void);                                  /* 0xFFFFFFFF: not known */
 void fetch_next(const item *i);                        /* what comes after it, fetched when that is all there. 0: nothing */
 const char *fetch_error(void);                         /* why it does not go on, once it has been tried more than once. "": it does */

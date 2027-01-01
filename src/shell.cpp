@@ -90,6 +90,7 @@ static int button(int qt_key)
 
 /* ---- the handshake --------------------------------------------------------------- */
 
+static volatile int film;                              /* what plays has pictures. With a song the screen is drawn only when something on it changes */
 static volatile int turned;                            /* how the film has to be turned to stand upright */
 
 class PlayerShell : public QObject {
@@ -144,7 +145,7 @@ public:
   void onFrame()
   {
     if (!frames++) LOG("[view] first frame drawn");
-    if (allowed && (player_state == PLAYER_PLAYING || ui_moving())) view->quickWindow()->update();
+    if (allowed && ((film && player_state == PLAYER_PLAYING) || ui_moving())) view->quickWindow()->update();
   }
 
   /* finger(int kind, int x, int y) of main.qml: 0 down, 1 up, 2 moved */
@@ -264,7 +265,7 @@ private:
     static ui_player p;
     player_tell(&p);
     ui_playing(&p);
-    turned = p.rotate;
+    turned = p.rotate; film = p.film;
     if (allowed && (ui_moving() || video_due(player_ms()))) view->quickWindow()->update();
   }
 

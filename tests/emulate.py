@@ -333,6 +333,7 @@ def decode():
         ms, b, p = Decoder.held.pop(0), Decoder.free_out.pop(0), Decoder.ports[1]
         line, lines = p[14], p[15]
         y = bytearray(bytes([ms // 40 & 255]) * (line * lines)); y[:4] = struct.pack("<I", ms)
+        if p[12] * p[13] > 1280 * 720: y[:8] = y[line:line + 8] = bytes(c for c in struct.pack("<I", ms) for _ in "12")      # the app makes one point of four: the time has to outlive that
         for i in range(p[13], lines): y[i * line:(i + 1) * line] = b"\xEE" * line       # below the picture: never to be seen
         uv = bytes((i & 1) * 100 + 50 for i in range(line)) * (lines // 2)
         uc.mem_write(u32(b + 8), bytes(y) + uv); w32(b + 0x10, len(y) + len(uv)); w32(b + 0x40, 0x10)
@@ -1110,13 +1111,15 @@ def story_reversing():
 
 def story_slow():
     """a connection that is slower than the film: it waits for more; Automatic goes down on the server's way; a tunnel; a dead connection"""
-    m = serve(); long = film("longfast.mp4", 240, "320x180", 25, ("-bf", "0", "-g", "250", "-movflags", "+faststart")); put(m, "/Trip/Long.mp4", long); rate = os.path.getsize(long) / 240; signed_in(m); start(4); into("Trip"); dry = lambda: the_log().count("nothing left to play"); Net.left = 0
+    m = serve(); long = film("longfast.mp4", 240, "320x180", 25, ("-bf", "0", "-g", "250", "-movflags", "+faststart")); put(m, "/Trip/Long.mp4", long); fast = film("sixty.mp4", 60, "320x180", 60, ("-bf", "0", "-g", "120", "-movflags", "+faststart")); put(m, "/Trip/Sixty.mp4", fast); rate = os.path.getsize(long) / 240; signed_in(m); start(4); into("Trip"); dry = lambda: the_log().count("nothing left to play"); Net.left = 0
     def feed(secs): Net.left += int(rate * secs)
     n = len(Net.asked); open_it("Long.mp4"); until(lambda: len(Net.asked) > n, 9000); check("while nothing comes it says that it is busy, and nothing is shown", not Gl.shown and not Car.writes); Net.left = 10 ** 6
     check("it begins", goes(20000), the_log()[-900:]); check("what came is played, then it waits", until(lambda: dry() == 1, 60000) and silent(), the_log()[-600:]); feed(1); check("a little is not enough", silent(1500)); feed(12); check("more is: it goes on", goes(9000)); n = len(Gl.shown); late = [b - a for (_, a), (_, b) in zip(Gl.shown, Gl.shown[1:])]; check("by the wait no more is lost than the two pictures the decoder had in it: a step of %d ms" % max(late), max(late) <= 130, max(late))
     Net.left = NEVER; until(lambda: int((re.findall(r"(\d+) kB fetched ahead", the_log()) or [0])[-1]) > 2000, 60000); n, k = dry(), len(Net.asked); Net.cut = True; advance(6000); Net.cut = False; check("a tunnel of six seconds is not noticed", dry() == n and goes(2000), the_log()[-600:])
     print("---- paused for three minutes"); tap(100, 250); tap(*MIDDLE); check("it stands", stands()); advance(180000); check("the connection is not given up", "given up" not in the_log(), the_log()[-600:]); tap(*MIDDLE); check("and it goes on", goes()); film_back()
 
+    print("---- sixty pictures a second"); rate = os.path.getsize(fast) / 60; advance(1500); Net.left = int(rate * 12); k = dry(); open_it("Sixty.mp4"); check("it begins", goes(9000), the_log()[-900:])
+    check("it runs dry", until(lambda: dry() > k, 60000), the_log()[-600:]); advance(500); n, t = len(Gl.shown), now; Net.left = NEVER; check("and goes on soon after more has come, though there is no room for two seconds of it", until(lambda: len(Gl.shown) > n + 20, 15000)); check("within %.0f ms" % (now - t), now - t < 3000, the_log()[-900:]); film_back()
 
 def story_steps():
     """Automatic quality on the server's way: twice dry within three minutes, then the lowest, from the same place"""

@@ -22,8 +22,9 @@ static struct { u8 *p; u32 n, cap, ms; int key; } slot[SLOTS];
 static u32 slot_in, slot_out;
 
 /* ---- the row of pictures: `seen` is on the screen, those after it up to `made` wait ---- */
-#define PICTURES 6
-static volatile u32 row_length = PICTURES;               /* fewer of large ones: a picture of 1920 x 1080 has 3 MB */
+#define PICTURES 10
+#define ROW_MOST (8700u << 10)                            /* bytes of them all: six of 1280 x 720. The app is given 48 MB */
+static volatile u32 row_length = PICTURES;
 static struct { u8 *p; u32 ms; } row_of[PICTURES];
 static u32 row_room, made, seen, any_seen, decoded, skipped;
 static int pic_w, pic_h;
@@ -345,18 +346,42 @@ static DWORD decoder(void *unused)
 }
 
 /* ---- the thread that takes the pictures ---- */
+/* The screen is 768 x 1024. Of a picture larger than 1280 x 720 each square of four points becomes one: a quarter of the bytes to keep and to hand to
+ * the graphics, and no finer detail is lost than the screen could show. The decoder's memory may be slow to read, so each line is copied out of it once */
+#define WIDEST 2048u
+static u8 pair[2][WIDEST];
+static void halve(u8 *restrict o, const u8 *from, u32 line, u32 w, u32 h, int colour)      /* w, h: of what comes out, in bytes and lines. colour: two kinds of bytes take turns */
+{
+  const u8 *restrict a = pair[0], *restrict b = pair[1];
+  for (u32 y = 0; y < h; y++, from += 2 * line, o += w) {
+    copy_fast(pair[0], from, 2 * w); copy_fast(pair[1], from + line, 2 * w);
+    if (!colour) for (u32 x = 0; x < w; x++) o[x] = (u8)((a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1] + 2) >> 2);
+    else for (u32 x = 0; x < w / 2; x++) {
+      o[2 * x] = (u8)((a[4 * x] + a[4 * x + 2] + b[4 * x] + b[4 * x + 2] + 2) >> 2);
+      o[2 * x + 1] = (u8)((a[4 * x + 1] + a[4 * x + 3] + b[4 * x + 1] + b[4 * x + 3] + 2) >> 2);
+    }
+  }
+}
+
+/* for the log, since it was last told: how long it takes to get a picture out of the decoder's memory, how late the latest one was shown, and the longest the drawing stood still */
+static u32 copy_sum, copy_count, copy_most, late_most, draw_at, draw_most;
+
 static void keep(const omx_buffer *b)
 {
   const u32 *p = port[1];
-  u32 line = p[14], lines = p[15] ? p[15] : p[13], w = (u32)now.w, h = (u32)now.h, need = w * h * 3 / 2, t = GetTickCount();
-  static u32 most, sum, count;
+  u32 line = p[14], lines = p[15] ? p[15] : p[13], w = (u32)now.w, h = (u32)now.h, t;
+  int half = w * h > 1280 * 720 && w <= WIDEST;
   if (!line) line = (w + 31) & ~31u;
   u32 ms = time_out((u32)(((u64)b->time_hi << 32 | b->time_lo) >> 3) / 125u);
   if ((int)(ms - now.from) < -45) { lock_in(&lk); decoded++; lock_out(&lk); return; }      /* only decoded on the way to the place that was gone to */
   if (b->room && line * lines + line * h / 2 > b->room) { LOGE("[video] a picture smaller than it should be: %u bytes, row %u, rows %u", b->room, line, lines); return; }
+  if (half) { w = w / 4 * 2; h = h / 4 * 2; }          /* even, as there is one colour for four points */
+  u32 need = w * h * 3 / 2;
   if (row_room < need) {
     static u8 *old[PICTURES];
-    u32 length = need > 2u << 20 ? 4 : PICTURES;
+    u32 length = ROW_MOST / need;
+    if (length > PICTURES) length = PICTURES;
+    if (length < 4) length = 4;
     lock_in(&lk);
     any_seen = 0; seen = made - 1; row_room = need;
     for (int i = 0; i < PICTURES; i++) { old[i] = row_of[i].p; row_of[i].p = 0; }
@@ -378,15 +403,17 @@ static void keep(const omx_buffer *b)
   const u8 *y = b->data + b->offset, *uv = y + line * lines;
   u8 *o = row_of[made % row_length].p;
   t = GetTickCount();
-  for (u32 i = 0; i < h; i++, y += line, o += w) copy_fast(o, y, w);
-  for (u32 i = 0; i < h / 2; i++, uv += line, o += w) copy_fast(o, uv, w);
+  if (half) { halve(o, y, line, w, h, 0); halve(o + w * h, uv, line, w, h / 2, 1); }
+  else {
+    for (u32 i = 0; i < h; i++, y += line, o += w) copy_fast(o, y, w);
+    for (u32 i = 0; i < h / 2; i++, uv += line, o += w) copy_fast(o, uv, w);
+  }
   t = GetTickCount() - t;
   lock_in(&lk);
   if (picture_mode && turn_of == asked) { pic_w = (int)w; pic_h = (int)h; row_of[made % row_length].ms = ms; made++; decoded++; }
+  copy_sum += t; copy_count++;
+  if (t > copy_most) copy_most = t;
   lock_out(&lk);
-  if (t > most) most = t;
-  sum += t;
-  if (++count == 300) { LOGD("[video] taking a picture over: %u ms on average, %u at most", sum / 300, most); count = sum = most = 0; }
 }
 
 static DWORD taker(void *unused)
@@ -417,7 +444,7 @@ static DWORD taker(void *unused)
 
 /* ---- for the drawing thread and the player ---- */
 int video_ready(void);
-int video_enough(void) { return video_ready() + 2 >= (int)row_length; }
+int video_enough(void) { return video_ready() >= 4 || video_ready() + 2 >= (int)row_length; }
 int video_ready(void) { int r = 0; if (work) { lock_in(&lk); r = (int)waiting(); lock_out(&lk); } return r; }
 int video_due(u32 ms)
 {
@@ -434,11 +461,24 @@ const u8 *video_take(u32 ms, const u8 **uv, int *w, int *h, int *fresh)
   if (!work) return 0;
   lock_in(&lk);
   for (int steps = 0; waiting() && (!any_seen || (int)(row_of[(seen + 1) % row_length].ms - ms) <= 0); steps++) { seen++; any_seen = 1; *fresh = 1; if (steps) skipped++; }
+  u32 t = GetTickCount();
+  if (*fresh && (int)(ms - row_of[seen % row_length].ms) > (int)late_most) late_most = ms - row_of[seen % row_length].ms;
+  if (any_seen && draw_at && t - draw_at > draw_most) draw_most = t - draw_at;
+  draw_at = any_seen ? t : 0;
   if (any_seen) { r = row_of[seen % row_length].p; *w = pic_w; *h = pic_h; *uv = r + pic_w * pic_h; }
   lock_out(&lk);
   return r;
 }
 void video_counts(u32 *shown, u32 *left_out) { *shown = decoded - skipped; *left_out = skipped; }
+void video_tell(void)
+{
+  if (!work) return;
+  lock_in(&lk);
+  u32 n = copy_count, sum = copy_sum, most = copy_most, late = late_most, still = draw_most, feed = slot_in - slot_out;
+  copy_count = copy_sum = copy_most = late_most = draw_most = 0;
+  lock_out(&lk);
+  if (n) LOG("[video] taking a picture over: %u ms on average, %u at most; the latest was shown %u ms late, the drawing stood still for %u ms at most, %u wait for the decoder", sum / n, most, late, still, feed);
+}
 
 int video_there(void)                                  /* does this unit have the decoder at all? */
 {
