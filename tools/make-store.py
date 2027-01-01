@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "ihu"))
 import manifest  # noqa: E402
 
-SUMMARY = "Your own Nextcloud in the car: files, photos, music and calendar. Unofficial."      # Homebrew cuts it at 199 bytes
+SUMMARY = "Your own Nextcloud in the car: music, photos, videos, PDFs, files and calendar. Goes on where you stopped, and saves folders to USB. Unofficial, and tried in one car so far."      # Homebrew cuts it at 199 bytes
 
 
 def in_vbf(path):                                        # the ManifestFile.ini in it; the file's checksums are checked on the way
@@ -50,6 +50,8 @@ def main():
     app = {"id": got("PackageID"), "name": got("ApplicationName"), "version": conf["VersionName"], "versionCode": int(conf["Version"]), "summary": SUMMARY}
     if o.author: app["author"] = o.author
     app.update(url=o.url, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+    for key, file in (("page", "docs/homebrew.md"), ("changes", "CHANGELOG.md")):      # what Homebrew shows when the app is tapped; from the top of the repository
+        if os.path.isfile(os.path.join(HERE, file)): app[key] = file
     if o.ihu: app["ihu"] = sorted(set(o.ihu))
     with open(o.out, "w", encoding="utf-8") as f:
         json.dump({"format": 1, "name": conf["ApplicationName"], "discoverable": o.discoverable, "apps": [app]}, f, indent=2, ensure_ascii=False)

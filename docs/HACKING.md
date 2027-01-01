@@ -94,3 +94,6 @@ and so on. For trying things out give letters of your own below those, `build.py
     .venv/bin/python tools/make-store.py packages/Senscloud_v0.1.3.vbf https://raw.githubusercontent.com/aflorea4/senscloud/main/packages/Senscloud_v0.1.3.vbf --author aflorea4 --discoverable
 
 Commit the package and the list together: the size and the checksum have to fit.
+
+`docs/homebrew.md` is the app's page in Homebrew, and `CHANGELOG.md` what it shows as new: each version needs a heading there. At most 12 pictures, which have to be PNG files of this
+repository. The main store has copies of both: `repo-tool.py page <store> 0x000000C5 --page docs/homebrew.md --changes CHANGELOG.md`.

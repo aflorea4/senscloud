@@ -328,8 +328,8 @@ class Hidden(App):
         for ch in s: self.tap("H_PIN", int(ch))
         self.settle()
 
-    def shot(self, name):
-        self.lib.pv_https(1); self.lib.pv_beat(); self.render(); self.lib.pv_https(0); im = self.fbo.toImage()
+    def shot(self, name, https=1):                       # https 0: the address stays as it is. With the other one it is another login, which has nothing to continue
+        self.lib.pv_https(https) if https else None; self.lib.pv_beat(); self.render(); self.lib.pv_https(0) if https else None; im = self.fbo.toImage()
         path = os.path.join(self.folder, name + ".png"); os.makedirs(self.folder, exist_ok=True)
         im = im.convertToFormat(im.Format.Format_RGB888)
         im.save(path); return path
@@ -372,22 +372,23 @@ def home(a):
 
 
 def readme(a, m, stick):
-    """the 15 pictures of README.md"""
+    """the 20 pictures of README.md; docs/homebrew.md shows some of them"""
     sign_in(a, m); approve(a, m)
     a.shot("home")
     a.place(TILE); a.settle(); a.shot("tile"); a.place(FULL)
     a.tap("H_TILE", 0); a.settle(); a.shot("files")
     a.card("Insurance.pdf", .8); a.settle(); a.shot("details"); home(a)
-    a.tap("H_TILE", 1); a.settle(); a.card("IMG_2044.jpg"); a.settle(); a.wait(.4); a.tap_at(384, 420); a.wait(.5); a.shot("photo"); home(a)
+    a.tap("H_TILE", 1); a.settle(); a.wait(.6); a.shot("photos"); a.tap("H_PHOTO_DATE"); a.wait(.4); a.shot("dates"); a.tap_at(384, 890); a.wait(.3); a.card("IMG_2044.jpg"); a.settle(); a.wait(.4); a.tap_at(384, 420); a.wait(.5); a.shot("photo"); home(a)
     a.tap("H_TILE", 0); a.settle(); a.card("Documents"); a.settle(); a.card("Service book.pdf"); a.settle(); a.wait(.4); a.tap_at(384, 420); a.wait(.5); a.swipe(600, 500, 150, 500); a.wait(.6); a.settle(); a.tap_at(384, 420); a.wait(.5); a.shot("pdf"); home(a)
-    a.tap("H_TILE", 0); a.settle(); a.card("Ferry crossing.mp4"); a.wait(.8); a.lib.pv_at(47000); a.wait(.3); a.shot("video"); home(a)
+    a.tap("H_TILE", 0); a.settle(); a.card("Ferry crossing.mp4"); a.wait(.8); a.lib.pv_at(47000); a.wait(.3); a.shot("video"); a.lib.ui_moving_car(1); a.wait(.6); a.shot("passenger"); a.tap_at(384, 890); a.lib.ui_moving_car(0); a.wait(.3); home(a)
     a.lib.pv_tags(b"Slow Tide", b"Paper Boats", b"Harbour Lights", 247000)
     a.tap("H_TILE", 2); a.settle(); a.card("02 Slow Tide.mp3"); a.wait(.6); a.lib.pv_at(83000); a.settle(); a.shot("player"); a.tap("H_BACK"); a.settle(); a.shot("music"); home(a)
     a.tap("H_TILE", 3); a.settle(); a.shot("calendar"); home(a)
-    a.tap("H_OPEN_PLAYER"); a.wait(.3); a.tap("H_STOP"); a.wait(.4); home(a)
+    a.tap("H_OPEN_PLAYER"); a.wait(.3); a.tap("H_STOP"); a.wait(.4); home(a); a.settle(); a.wait(.4); a.shot("continue", 0)
     a.tap("H_SETTINGS"); a.settle(); a.shot("settings"); a.swipe(400, 800, 400, 420); a.wait(1.5)
     a.tap("H_PIN_SET"); a.digits("482915"); a.digits("482915"); home(a)
     a.tap("H_STICK"); a.settle(); a.shot("usb"); home(a)
+    a.tap("H_TILE", 0); a.settle(); a.card("Photos", .8); a.settle(); m.faults["delay"] = 250; a.tap("H_SAVE"); a.wait(1.8); a.shot("saving"); m.faults.clear(); a.tap("H_SAVE_STOP"); a.wait(1); home(a)
     a.tap("H_LOCK"); a.wait(.3)
     for ch in "482": a.tap("H_PIN", int(ch))
     a.wait(.3); a.shot("lock")

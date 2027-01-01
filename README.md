@@ -29,8 +29,12 @@ From the preview on a Mac (`tools/preview.py`), which draws the same screens as 
 | <img src="docs/screenshots/player.png" width="240" alt="The music player with cover, bar and buttons"> | <img src="docs/screenshots/calendar.png" width="240" alt="The coming events"> | <img src="docs/screenshots/usb.png" width="240" alt="The files saved on the USB stick, which open without internet"> |
 | **Connect to your server** | **Sign in with your phone** | **PIN lock** |
 | <img src="docs/screenshots/login.png" width="240" alt="The server's address and the on-screen keyboard"> | <img src="docs/screenshots/qr.png" width="240" alt="A QR code to scan with a phone"> | <img src="docs/screenshots/lock.png" width="240" alt="The number pad that asks for the PIN"> |
-| **Settings** | **The small place on the home screen** |  |
+| **Settings** | **The small place on the home screen** | **A PDF** |
 | <img src="docs/screenshots/settings.png" width="240" alt="The settings"> | <img src="docs/screenshots/tile.png" width="240" alt="Senscloud in the small place, with the button for the full screen"> | <img src="docs/screenshots/pdf.png" width="240" alt="A page of a PDF, with the bar to leaf through it"> |
+| **Photos** | **Only one month or year** | **Go on with what played last** |
+| <img src="docs/screenshots/photos.png" width="240" alt="Photos month by month"> | <img src="docs/screenshots/dates.png" width="240" alt="A month or a year can be chosen"> | <img src="docs/screenshots/continue.png" width="240" alt="Home with the row Continue"> |
+| **A folder to the USB stick** | **A passenger is asked** |  |
+| <img src="docs/screenshots/saving.png" width="240" alt="A folder being saved, with how far it is"> | <img src="docs/screenshots/passenger.png" width="240" alt="The question before a video goes on while the car moves"> |  |
 
 ## How to install
 
