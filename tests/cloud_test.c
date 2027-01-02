@@ -182,6 +182,8 @@ static void test_util(void)
   day_date(20817, &y, &m, &d); check(y == 2026 && m == 12 && d == 30, "%d-%d-%d", y, m, d);
   check(read_date("Wed, 30 Dec 2026 10:20:30 GMT") == 20817u * 86400 + 10 * 3600 + 20 * 60 + 30 && !read_date("x") && !read_date(""), "a date from HTTP");
   check(read_iso("2026-12-30T10:20:30+00:00") == 20817u * 86400 + 37230 && read_iso("2026-12-30T10:20:30+02:00") == 20817u * 86400 + 37230 - 7200 && read_iso("2026-12-30T10:20:30-01:30") == 20817u * 86400 + 37230 + 5400 && !read_iso("2026"), "a date from JSON");
+  /* a number that does not fit is cut like a text, and the length is that of what is there */
+  for (int cap = 1; cap < 14; cap++) { char small[16]; memset(small, '#', sizeof small); int n = fmt(small, cap, "ab%d-%04x", -12345, 0xBEu); check(n == cap - 1 && (int)strlen(small) == n && !strncmp(small, "ab-12345-00be", strlen(small)) && small[cap] == '#', "a number in %d bytes: %d, %.13s", cap, n, small); }
   check(str_int("99999999999", 0) == 2147483647 && str_int("-99999999999", 0) < -2000000000 && str_int("x", 5) == 5, "numbers");
   check(str_big("5000000000") == 5000000000ull && str_big("99999999999999999999999") == ~0ull, "big numbers");
   static const char J[] = "{\"a\":{\"b\":[1,{\"c\":\"\\u00e5\\ud83d\\ude97\\n\\\"\"},true,null]},\"n\":-12,\"big\":5000000000}";

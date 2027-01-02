@@ -21,7 +21,7 @@ int fmt_v(char *out, int cap, const char *f, va_list ap)
       do { u32 d = v % base; t[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10); v /= base; } while (v);
       if (neg) PUT('-');
       for (int k = n + neg; k < width; k++) PUT(zero ? '0' : ' ');
-      while (n) PUT(t[--n]);
+      while (n) { n--; PUT(t[n]); }                    /* not t[--n]: PUT leaves its argument out when there is no room */
     } else PUT(*f);
   }
 #undef PUT
